@@ -17,6 +17,7 @@ from pydantic import BaseModel, Field
 
 from ivaas.adapters.http.auth import current_principal, require
 from ivaas.adapters.http.scope import require_bay
+from ivaas.application.product_types import restamp_bay
 from ivaas.domain.audit import AuditAction
 from ivaas.domain.product_type import (
     CRATE,
@@ -79,6 +80,32 @@ class BayProductOut(BaseModel):
 def add_product_type_routes(
     app: FastAPI, get_container: Callable[[Request], Any], audit: Audit
 ) -> None:
+    async def restamp(c: Any, principal: Principal, bay_id: UUID) -> None:
+        """Nodes counting this bay pick up its type; each change is audited like any
+        other change to a node's configuration."""
+        for node, before in await restamp_bay(c, bay_id):
+            await audit(
+                c,
+                principal.name,
+                AuditAction.NODE_CONFIG_CHANGED,
+                node.name,
+                before=before,
+                after=node.config_version,
+                reason="product type",
+            )
+
+    async def check_model(c: Any, ref: str | None) -> None:
+        """A detector named by a type must be a registered model version, or a node
+        would be told to fetch something that does not exist."""
+        if ref is None:
+            return
+        try:
+            found = await c.ml_models.get(UUID(ref))
+        except ValueError:
+            found = None
+        if found is None:
+            raise HTTPException(422, f"model version {ref} is not registered")
+
     async def resolve(c: Any, bay_id: UUID) -> tuple[ProductType, bool]:
         pid = await c.product_types.assigned(bay_id)
         found = await c.product_types.get(pid) if pid else None
@@ -118,6 +145,7 @@ def add_product_type_routes(
             p.name.lower() == product.name.lower() for p in [CRATE, *await c.product_types.list()]
         ):
             raise HTTPException(409, f"a product type named {product.name!r} already exists")
+        await check_model(c, product.model_ref)
         await c.product_types.save(product)
         await audit(
             c,
@@ -159,7 +187,11 @@ def add_product_type_routes(
         others = [p for p in [CRATE, *await c.product_types.list()] if p.id != product_id]
         if any(p.name.lower() == product.name.lower() for p in others):
             raise HTTPException(409, f"a product type named {product.name!r} already exists")
+        await check_model(c, product.model_ref)
         await c.product_types.save(product)
+        for bay_id, pid in (await c.product_types.assignments()).items():
+            if pid == product_id:  # nodes counting with it follow the edit
+                await restamp(c, principal, bay_id)
         await audit(
             c,
             principal.name,
@@ -229,6 +261,7 @@ def add_product_type_routes(
         before, _ = await resolve(c, bay_id)
         await c.product_types.assign(bay_id, wanted)
         product, assigned = await resolve(c, bay_id)
+        await restamp(c, principal, bay_id)
         bay = await c.bays.get(bay_id)
         await audit(
             c,

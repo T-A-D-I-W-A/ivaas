@@ -73,3 +73,38 @@ CRATE = ProductType(
     CounterStrategy.STACK,
     id=UUID("00000000-0000-0000-0000-00000000c0a7"),
 )
+
+
+#: the config key that records which product type a node's counting came from
+CONFIG_KEY = "product_type"
+
+
+def stamped_config(config: dict, product: ProductType | None) -> dict:
+    """The node's configuration with its bay's product type written in (ADR 0002).
+
+    The type is stamped into the *stored* config rather than overlaid when it is served,
+    so the config's version changes when the type does: a node notices, restarts onto
+    it, and a rollback, a drift check and the signed offline snapshot all see it.
+
+    With a type: `count` is its counter, the type's name and units are recorded, and
+    its detector replaces the node's when it names one (keeping the architecture).
+    With none (never assigned, or just returned to the default): a node that was
+    stamped goes back to counting stacks, and one that never was is left untouched, so
+    a Bakers Inn node's config is byte-for-byte what it was.
+    """
+    out = {k: v for k, v in config.items() if k != CONFIG_KEY}
+    if product is None:
+        if CONFIG_KEY in config and config.get("count") != CounterStrategy.STACK.value:
+            out["count"] = CounterStrategy.STACK.value
+        return out
+    out["count"] = product.counter.value
+    out[CONFIG_KEY] = {
+        "id": str(product.id),
+        "name": product.name,
+        "unit_singular": product.unit_singular,
+        "unit_plural": product.unit_plural,
+    }
+    if product.model_ref:
+        arch = (config.get("model") or {}).get("arch", "rtdetr")
+        out["model"] = {"version_id": product.model_ref, "arch": arch}
+    return out

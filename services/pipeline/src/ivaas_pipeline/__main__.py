@@ -14,7 +14,9 @@ default /config/pipeline.json) and authenticates with the shared IVAAS_API_KEY:
   "layers_model": "/models/layers.onnx",  // learned layer counter; omit to use periodicity,
   "forward_means": "loading",
   "count": "stack",            // "stack": one crossing per stack x its layer count (default)
-                               // "crate": one crossing per individually detected crate
+                               // "crate"/"line": one crossing per item crossing the line
+                               // "settle": a stack counts once set down and still
+                               // set from the bay's product type when it has one (ADR 0002)
   // per camera, EITHER a line (camera sees the stack pass a point) OR a zone (camera looks
   // into the truck and sees stacks only once inside): "zone": [x1, y1, x2, y2]
   "cameras": [
@@ -60,15 +62,13 @@ from ivaas_pipeline.adapters.onnx_rtdetr import OnnxRtDetrDetector
 from ivaas_pipeline.adapters.onnx_yolo import OnnxYoloDetector
 from ivaas_pipeline.adapters.opencv_source import LatestFrameSource, OpenCvFrameSource
 from ivaas_pipeline.adapters.prometheus_metrics import PrometheusMetrics, serve
+from ivaas_pipeline.counters import CounterConfigError, build_counter
 from ivaas_pipeline.ports import FrameSource, PipelineMetrics
 from ivaas_pipeline.runner import CameraPipeline, FusingSink, LprPipeline
-from ivaas_pipeline.stages.counting import Line, LineCrossingCounter
 from ivaas_pipeline.stages.fusion import TimeWindowFuser
 from ivaas_pipeline.stages.layers import PeriodicityLayerCounter
 from ivaas_pipeline.stages.plates import PlateVoter
 from ivaas_pipeline.stages.preprocess import OpenCvPreprocessor
-from ivaas_pipeline.stages.presence_counting import PresenceZone, StackPresenceCounter
-from ivaas_pipeline.stages.stack_counting import StackCrossingCounter
 from ivaas_pipeline.stages.tracking import IouTracker
 
 log = logging.getLogger("ivaas_pipeline")
@@ -311,15 +311,11 @@ def main() -> int:
         else:
             ratio = tuple(cam.get("pitch_to_width", (0.12, 0.45)))  # per-camera calibration
             layers = PeriodicityLayerCounter(pitch_to_width=ratio)
-        if "zone" in cam:
-            counter = StackPresenceCounter(PresenceZone(*cam["zone"]), layers)
-        else:
-            (ax, ay), (bx, by) = cam["line"]
-            line = Line((ax, ay), (bx, by))
-            if cfg.get("count", "stack") == "stack":
-                counter = StackCrossingCounter(line, layers)
-            else:
-                counter = LineCrossingCounter(line)
+        try:
+            counter = build_counter(cam, cfg.get("count", "stack"), layers)
+        except CounterConfigError as exc:
+            log.error("cannot count %s: %s", cam["key"], exc)
+            return 2
         detector_slots.append(models.Swappable(make_detector(detector_path)))
         pipeline = CameraPipeline(
             source=open_source(cam, metrics),

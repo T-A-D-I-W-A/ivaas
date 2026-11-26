@@ -30,6 +30,7 @@ from ivaas.adapters.http.schemas import (
 )
 from ivaas.adapters.http.scope import require_bay, require_site, site_scope
 from ivaas.application.availability import NodeAvailability, RecordAvailability
+from ivaas.application.product_types import stamp_for
 from ivaas.domain.audit import AuditAction
 from ivaas.domain.availability import Availability
 from ivaas.domain.edge import (
@@ -308,7 +309,9 @@ def add_edge_routes(app: FastAPI, get_container: Callable[[Request], Any], audit
             if ref is not None and await c.ml_models.get(ref) is None:
                 raise HTTPException(422, f"model version {ref} is not registered")
         before = node.config_version
-        if not node.set_config(body.model_dump(mode="json", exclude_none=True)):
+        wanted = body.model_dump(mode="json", exclude_none=True)
+        # what the bay counts is not the operator's to overwrite by saving a config
+        if not node.set_config(await stamp_for(c, node, wanted)):
             return await node_out(c, node)  # unchanged: nothing to roll back to, no audit
         await c.edge.save_node(node)
         await audit(

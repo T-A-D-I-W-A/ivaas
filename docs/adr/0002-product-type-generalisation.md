@@ -1,6 +1,10 @@
 # ADR 0002: One codebase; a product type, not "crate"
 
-- **Status:** proposed. Implementation waits for the NFL site visit, which confirms what NFL counts.
+- **Status:** accepted; being built on `feature/nfl-product-type`. Done: the product type and its
+  per-bay assignment, `units` on ingest with `crates` as an alias, and the counter and detector
+  reaching the node (the type is stamped into the node's stored configuration, so its version
+  moves and the node restarts onto it). Not yet: unit labels in the portal and reports, and the
+  per-type crossing cap. What NFL counts at each point still waits for the site visit.
 - **Date:** 2026-11-09
 - **Source:** `docs/modules/nfl-snacks.md`; the project sponsor's direction (2 November 2026) to build NFL Snacks & Treats as an IVaaS module
 
