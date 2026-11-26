@@ -37,10 +37,16 @@ import {
   FileCheck,
   KeyRound,
   TrendingUp,
+  Factory,
+  Gauge,
+  ListChecks,
+  Layers,
+  PackageCheck,
 } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 import { NavLink } from "react-router-dom";
 import { type Me, type Permission, can, switchBreakGlass } from "../auth/session";
+import { type Module, useModule } from "../api/module";
 import { useScope } from "../api/scope";
 import { api } from "../api/client";
 import { useAlerts } from "../live/alerts";
@@ -53,6 +59,7 @@ import { CrateMotif, RAIL_GRADIENT, RAIL_STACKS } from "./brand";
  */
 function BayPicker() {
   const { bays, bay, site, sites, multi, setBay } = useScope();
+  const place = useModule() === "production" ? "Line" : "Bay";
   const siteName = (id: string) => sites.find((s) => s.id === id)?.name ?? "Site";
 
   if (!bay) return null;
@@ -70,7 +77,7 @@ function BayPicker() {
       <Warehouse size={13} className="flex-none text-muted" />
       <select
         id="bay-picker"
-        aria-label="Bay"
+        aria-label={place}
         className="max-w-[18rem] truncate border-0 bg-transparent py-1 pr-2 text-xs font-semibold text-ink outline-none"
         value={bay.id}
         onChange={(e) => setBay(e.target.value)}
@@ -85,29 +92,56 @@ function BayPicker() {
   );
 }
 
-/** Navigation grouped by what the person is doing, not by page count. */
-const NAV = [
+/**
+ * Navigation grouped by what the person is doing, not by page count.
+ *
+ * `only` keeps a screen to the part of the product it is about: a crates screen means
+ * nothing to a tenant that makes snacks on a line, and a production screen means
+ * nothing to one loading trucks. A tenant in both sees both (ADR 0002).
+ */
+type Entry = {
+  to: string;
+  label: string;
+  icon: typeof Bell;
+  needs?: string;
+  badge?: boolean;
+  incidents?: boolean;
+  only?: "crates" | "production";
+};
+
+const NAV: { group: string; only?: "crates" | "production"; items: Entry[] }[] = [
+  {
+    group: "Production",
+    only: "production",
+    items: [
+      { to: "/production", label: "Overview", icon: Factory },
+      { to: "/production/runs", label: "Runs", icon: Layers },
+      { to: "/production/reconcile", label: "Reference counts", icon: ListChecks },
+      { to: "/production/accuracy", label: "Accuracy", icon: Gauge },
+      { to: "/production/setup", label: "Lines & products", icon: PackageCheck, needs: "topology.read" },
+    ],
+  },
   {
     group: "Operations",
     items: [
-      { to: "/", label: "Dashboard", icon: LayoutDashboard },
-      { to: "/command", label: "Command", icon: Radar },
+      { to: "/", label: "Dashboard", icon: LayoutDashboard, only: "crates" },
+      { to: "/command", label: "Command", icon: Radar, only: "crates" },
       { to: "/alerts", label: "Alerts", icon: Bell, badge: true },
       { to: "/security", label: "Security", icon: ShieldAlert, incidents: true },
       { to: "/live", label: "Live View", icon: MonitorPlay },
-      { to: "/sessions", label: "Reconciliation", icon: ClipboardCheck },
-      { to: "/tally", label: "Tally Sheets", icon: ClipboardList, needs: "groundtruth.enter" },
-      { to: "/accuracy", label: "Accuracy", icon: Target },
-      { to: "/exceptions", label: "Exceptions", icon: FileWarning },
-      { to: "/balances", label: "Balances", icon: Scale },
-      { to: "/crates", label: "Crate Control", icon: Boxes },
-      { to: "/bay", label: "Bay Kiosk", icon: TabletSmartphone, needs: "session.operate" },
+      { to: "/sessions", label: "Reconciliation", icon: ClipboardCheck, only: "crates" },
+      { to: "/tally", label: "Tally Sheets", icon: ClipboardList, needs: "groundtruth.enter", only: "crates" },
+      { to: "/accuracy", label: "Accuracy", icon: Target, only: "crates" },
+      { to: "/exceptions", label: "Exceptions", icon: FileWarning, only: "crates" },
+      { to: "/balances", label: "Balances", icon: Scale, only: "crates" },
+      { to: "/crates", label: "Crate Control", icon: Boxes, only: "crates" },
+      { to: "/bay", label: "Bay Kiosk", icon: TabletSmartphone, needs: "session.operate", only: "crates" },
     ],
   },
   {
     group: "Analysis",
     items: [
-      { to: "/reports", label: "Daily Reports", icon: FileText, needs: "report.export" },
+      { to: "/reports", label: "Daily Reports", icon: FileText, needs: "report.export", only: "crates" },
       { to: "/analysis", label: "Video Analysis", icon: FileVideo },
       { to: "/assistant", label: "Assistant", icon: Sparkles },
     ],
@@ -116,8 +150,8 @@ const NAV = [
     group: "Configure",
     items: [
       { to: "/cameras", label: "Cameras", icon: Camera },
-      { to: "/fleet", label: "Fleet", icon: Truck },
-      { to: "/drivers", label: "Drivers", icon: BadgeCheck },
+      { to: "/fleet", label: "Fleet", icon: Truck, only: "crates" },
+      { to: "/drivers", label: "Drivers", icon: BadgeCheck, only: "crates" },
       { to: "/edge", label: "Edge Nodes", icon: Cpu, needs: "device.register" },
       { to: "/webhooks", label: "Webhooks", icon: Webhook, needs: "apikey.manage" },
       { to: "/billing", label: "Billing", icon: Receipt, needs: "invoice.read" },
@@ -156,17 +190,25 @@ const CANCELLED_NAV = [{ group: "Account", items: [{ to: "/account", label: "Acc
 
 export const isCancelled = (me: Me | undefined) => me?.tenant?.status === "cancelled";
 
+/** Does a screen belong to the part of the product this tenant works in? */
+const inModule = (only: "crates" | "production" | undefined, module: Module) =>
+  !only || module === "both" || only === (module === "production" ? "production" : "crates");
+
 /** A page someone cannot use is not advertised to them: they would only meet a refusal. */
-const visible = (me: Me | undefined) =>
-  (isStaff(me) ? STAFF_NAV : isCancelled(me) ? CANCELLED_NAV : NAV).map((g) => ({
-    ...g,
-    items: g.items.filter(
-      (i) =>
-        (!("needs" in i && i.needs) || can(me, i.needs as Permission)) &&
-        // Cassava's own figures: a partner holds the permission for its own invoices only
-        (!("platformOnly" in i) || !!me?.roles.some((r) => r.startsWith("platform_"))),
-    ),
-  })).filter((g) => g.items.length);
+export const visible = (me: Me | undefined, module: Module = "crates") =>
+  (isStaff(me) ? STAFF_NAV : isCancelled(me) ? CANCELLED_NAV : NAV)
+    .filter((g) => !("only" in g) || inModule(g.only, module))
+    .map((g) => ({
+      ...g,
+      items: g.items.filter(
+        (i) =>
+          (!("needs" in i && i.needs) || can(me, i.needs as Permission)) &&
+          (!("only" in i) || inModule(i.only, module)) &&
+          // Cassava's own figures: a partner holds the permission for its own invoices only
+          (!("platformOnly" in i) || !!me?.roles.some((r) => r.startsWith("platform_"))),
+      ),
+    }))
+    .filter((g) => g.items.length);
 
 /**
  * Billing's hold on the account, said once, at the top: otherwise every change just
@@ -313,9 +355,10 @@ const ROLE_LABELS: [string, string][] = [
   ["integration", "Integration"],
 ];
 
-function accessLevel(me: Me | undefined): string {
+function accessLevel(me: Me | undefined, module: Module = "crates"): string {
   const held = ROLE_LABELS.find(([role]) => me?.roles.includes(role));
-  const level = held ? held[1] : "Signed in";
+  // the same role, said in the words of the floor it works on
+  const level = held ? (module === "production" ? held[1].replace("Bay ", "Line ") : held[1]) : "Signed in";
   // which customer this is matters once there is more than one
   return me?.tenant ? `${level} · ${me.tenant.name}` : level;
 }
@@ -340,8 +383,9 @@ export function Layout({
   children: ReactNode;
 }) {
   const [isDark, toggleTheme] = useTheme();
-  const level = accessLevel(me);
-  const nav = visible(me);
+  const module = useModule();
+  const level = accessLevel(me, module);
+  const nav = visible(me, module);
   const { bay, site } = useScope();
   const where = isStaff(me)
     ? me!.roles.some((r) => r.startsWith("platform_"))
@@ -349,7 +393,9 @@ export function Layout({
       : "Partner console"
     : bay
       ? `${site?.name ?? "Site"} · ${bay.name}`
-      : "No bay configured";
+      : module === "production"
+        ? "No line configured"
+        : "No bay configured";
 
   return (
     <div className="flex min-h-full">
@@ -360,9 +406,11 @@ export function Layout({
         style={{ background: RAIL_GRADIENT }}
       >
         {/* decoration only: on a short window it would sit behind the menu, so it goes */}
-        <div className="pointer-events-none absolute inset-x-0 bottom-0 hidden h-72 opacity-90 [@media(min-height:960px)]:block">
-          <CrateMotif stacks={RAIL_STACKS} viewBox="0 0 256 300" />
-        </div>
+        {module !== "production" && (
+          <div className="pointer-events-none absolute inset-x-0 bottom-0 hidden h-72 opacity-90 [@media(min-height:960px)]:block">
+            <CrateMotif stacks={RAIL_STACKS} viewBox="0 0 256 300" />
+          </div>
+        )}
         <div
           aria-hidden
           className="pointer-events-none absolute inset-0 bg-gradient-to-b from-transparent via-transparent to-[#131d43]/80"

@@ -39,6 +39,21 @@ SUBJECT_SESSION_APPROVED = "ivaas.session.approved"
 
 
 def session_payload(session: LoadingSession) -> dict:
+    payload = _session_fields(session)
+    if session.is_run:
+        # what a production run is called and counted in, so a subscriber (the portal's
+        # live feed, a webhook) can word it as a run without a second lookup
+        payload |= {
+            "run_label": session.run_label,
+            "planned_units": session.planned_units,
+            "product_name": session.product_name,
+            "unit_singular": session.unit_singular,
+            "unit_plural": session.unit_plural,
+        }
+    return payload
+
+
+def _session_fields(session: LoadingSession) -> dict:
     return {
         "id": str(session.id),
         "bay_id": str(session.bay_id),

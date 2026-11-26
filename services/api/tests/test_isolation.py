@@ -86,6 +86,7 @@ BODIES: dict[tuple[str, str], object] = {
         "unit_plural": "packets",
     },
     ("DELETE", "/api/v1/product-types/{product_id}"): None,
+    ("PATCH", "/api/v1/production/runs/{run_id}"): {"label": "B's run"},
     ("POST", "/api/v1/bays/{bay_id}/check-in"): {
         "badge": "BI0042",
         "direction": "loading",
@@ -246,6 +247,7 @@ def world():
             "bay_id": bay["id"],
             "camera_id": camera["id"],
             "session_id": session["id"],
+            "run_id": session["id"],
             "zone_id": zone["id"],
             "incident_id": str(incident.id),
             "person_id": str(person.id),

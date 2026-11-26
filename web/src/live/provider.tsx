@@ -79,7 +79,9 @@ export function LiveActivityProvider({ children }: { children: ReactNode }) {
           ? ["Open security", "/security"]
           : job
             ? ["Open analysis", "/analysis"]
-            : ["Open reconciliation", "/sessions"];
+            : item.route
+              ? ["Open reference counts", item.route]
+              : ["Open reconciliation", "/sessions"];
         toast({
           severity: TOAST[item.severity],
           title: item.title,

@@ -46,6 +46,8 @@ class DailyReport:
     loads: list[LoadRow] = field(default_factory=list)
     dispatched: int = 0
     returned: int = 0
+    #: units made on production lines; never part of crates out or back
+    produced: int = 0
     in_progress: int = 0
     unidentified: int = 0
     #: loads with a reconciled tally sheet, and the accuracy over them
@@ -119,7 +121,9 @@ def build_daily(
         if not settled(s):
             report.in_progress += 1
             continue
-        if s.direction is SessionDirection.LOADING:
+        if s.is_run:
+            report.produced += s.count_of_record  # made, not sent out or brought back
+        elif s.direction is SessionDirection.LOADING:
             report.dispatched += s.count_of_record
         else:
             report.returned += s.count_of_record

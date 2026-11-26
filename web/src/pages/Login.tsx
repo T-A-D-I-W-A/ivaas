@@ -6,7 +6,7 @@ import { BRAND_GRADIENT, CrateMotif, LOGIN_STACKS } from "../components/brand";
 
 const FACTS = [
   { value: "95%", label: "Counting accuracy target" },
-  { value: "24/7", label: "Continuous crate counting" },
+  { value: "24/7", label: "Continuous automatic counting" },
   { value: "ONVIF", label: "Any camera, any make" },
 ];
 
@@ -88,11 +88,11 @@ export default function Login({ config }: { config: AuthConfig }) {
         >
           <div className="eyebrow text-white/70">Intelligent Video as a Service</div>
           <h1 className="mt-3 max-w-lg text-[2.6rem] font-extrabold leading-[1.08] tracking-tight">
-            Every crate counted. Every truck accounted for.
+            Every count checked. Every number accounted for.
           </h1>
           <p className="mt-4 max-w-md text-sm leading-relaxed text-white/85">
-            Crates are counted off the cameras already at the bay, matched to the truck's number
-            plate, and reconciled against the manual sheet.
+            Product is counted off the cameras already on your site, tied to the load or run it
+            belongs to, and reconciled against your own record of what was made or moved.
           </p>
 
           <div className="mt-9 flex flex-wrap gap-3">

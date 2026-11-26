@@ -1,5 +1,5 @@
 /**
- * Alerts: what is wrong at this bay right now, who has seen it, and what has just
+ * Alerts: what is wrong at this counting point right now, who has seen it, and what has just
  * happened.
  *
  * An alert is a condition worked out from current state, so it disappears when the
@@ -68,6 +68,11 @@ function AlertCard({
             {alert.cameraId && (
               <Link to="/live" className="font-semibold text-brand hover:underline">
                 Open camera wall
+              </Link>
+            )}
+            {alert.route && (
+              <Link to={alert.route} className="font-semibold text-brand hover:underline">
+                Open reference counts
               </Link>
             )}
             {alert.ack && (
@@ -185,7 +190,7 @@ export default function Alerts({ me }: { me: Me | undefined }) {
         <div>
           <h1 className="text-2xl font-extrabold tracking-tight text-ink">Alerts</h1>
           <p className="mt-0.5 text-sm text-muted">
-            {bay ? bay.name : "Loading bay"} · conditions that need a person, and what just happened
+            {bay ? bay.name : "No counting point"} · conditions that need a person, and what just happened
           </p>
         </div>
         <Segmented<Filter>
@@ -267,7 +272,9 @@ export default function Alerts({ me }: { me: Me | undefined }) {
             <h2 className="panel-title flex items-center gap-2">
               <BellRing size={14} className="text-muted" /> Recent events
             </h2>
-            <span className="text-xs text-faint">live, and the last loads</span>
+            <span className="text-xs text-faint">
+              {bay?.product_assigned ? "live, and the latest runs" : "live, and the last loads"}
+            </span>
           </div>
           {sessions.isPending ? (
             <SkeletonList rows={5} />
@@ -294,7 +301,14 @@ export default function Alerts({ me }: { me: Me | undefined }) {
               </AnimatePresence>
             </ul>
           ) : (
-            <EmptyState title="No events yet" body="Loads and live events at this bay appear here." />
+            <EmptyState
+              title="No events yet"
+              body={
+                bay?.product_assigned
+                  ? "Runs and live events on this line appear here."
+                  : "Loads and live events at this bay appear here."
+              }
+            />
           )}
         </aside>
       </div>

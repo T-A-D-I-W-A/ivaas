@@ -13,8 +13,9 @@ import {
   adoptToken,
   switchBreakGlass,
   can,
+  type Me,
 } from "./auth/session";
-import { ScopeProvider } from "./api/scope";
+import { ScopeProvider, useScope } from "./api/scope";
 import Audit from "./pages/Audit";
 import ChangePassword from "./pages/ChangePassword";
 import Settings from "./pages/Settings";
@@ -56,6 +57,12 @@ import SingleSignOn from "./pages/SingleSignOn";
 import ConsoleFleet from "./pages/ConsoleFleet";
 import ConsoleRevenue from "./pages/ConsoleRevenue";
 import SupportConsole from "./pages/SupportConsole";
+import ProductionAccuracy from "./pages/production/ProductionAccuracy";
+import ProductionOverview from "./pages/production/ProductionOverview";
+import ProductionReconcile from "./pages/production/ProductionReconcile";
+import ProductionRuns from "./pages/production/ProductionRuns";
+import ProductionSetup from "./pages/production/ProductionSetup";
+import { useModule } from "./api/module";
 
 function OidcCallback({ config }: { config: AuthConfig }) {
   const navigate = useNavigate();
@@ -82,6 +89,14 @@ function AccountPassword() {
       onCancel={() => navigate("/")}
     />
   );
+}
+
+/** Where "/" goes: a tenant that only makes products lands on its production floor. */
+function Home({ me }: { me: Me | undefined }) {
+  const { loading } = useScope();
+  const module = useModule();
+  if (loading) return null;
+  return module === "production" ? <Navigate to="/production" replace /> : <Dashboard me={me} />;
 }
 
 export default function App() {
@@ -153,7 +168,7 @@ export default function App() {
           {/* platform and partner staff belong to no tenant: their home is the console */}
           <Route path="/" element={me.data && !me.data.tenant ? (
                 <Navigate to={can(me.data, "tenant.create") ? "/console" : "/console/support"} replace />
-              ) : <Dashboard me={me.data} />} />
+              ) : <Home me={me.data} />} />
           <Route path="/console" element={<Console me={me.data} />} />
           <Route path="/console/onboard" element={<Onboard me={me.data} />} />
           <Route path="/console/tenants/:id" element={<ConsoleTenant me={me.data} />} />
@@ -165,6 +180,11 @@ export default function App() {
           <Route path="/account" element={<Account me={me.data} />} />
           <Route path="/support-access" element={<SupportAccess />} />
           <Route path="/sso" element={<SingleSignOn />} />
+          <Route path="/production" element={<ProductionOverview me={me.data} />} />
+          <Route path="/production/runs" element={<ProductionRuns me={me.data} />} />
+          <Route path="/production/reconcile" element={<ProductionReconcile me={me.data} />} />
+          <Route path="/production/accuracy" element={<ProductionAccuracy />} />
+          <Route path="/production/setup" element={<ProductionSetup me={me.data} />} />
           <Route path="/command" element={<Command />} />
           <Route path="/alerts" element={<Alerts me={me.data} />} />
           <Route path="/security" element={<Security me={me.data} />} />

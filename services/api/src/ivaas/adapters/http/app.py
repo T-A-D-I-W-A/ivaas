@@ -3,7 +3,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 from datetime import datetime, time, timedelta
 from decimal import Decimal
 from uuid import UUID, uuid4
@@ -42,6 +42,7 @@ from ivaas.adapters.http.media import files
 from ivaas.adapters.http.model_routes import add_model_routes
 from ivaas.adapters.http.platform_routes import add_platform_routes
 from ivaas.adapters.http.product_type_routes import add_product_type_routes
+from ivaas.adapters.http.production_routes import add_production_routes
 from ivaas.adapters.http.report_routes import add_report_routes
 from ivaas.adapters.http.schemas import (
     AcknowledgeIn,
@@ -108,6 +109,7 @@ from ivaas.adapters.storage.objects import LocalObjectStore
 from ivaas.adapters.streaming.mediamtx import StreamGatewayError
 from ivaas.adapters.streaming.onvif import is_lan_device_url
 from ivaas.application.analysis import job_worker
+from ivaas.application.production import RunError, open_run, product_of_line, run_target
 from ivaas.application.sso import password_allowed
 from ivaas.config.container import Container, build_container
 from ivaas.config.settings import Settings
@@ -122,6 +124,7 @@ from ivaas.domain.models import (
     InvalidStreamSourceError,
     NotFoundError,
     PlateRead,
+    SessionDirection,
     SessionStatus,
     Site,
 )
@@ -645,12 +648,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         c: Container = Depends(get_container),
     ) -> SessionOut:
         await require_bay(c, principal, P.SESSION_OPERATE, body.bay_id)
+        if body.direction is SessionDirection.PRODUCED:
+            # a run needs a product and is started where it is named and planned
+            raise HTTPException(422, "start a production run from /api/v1/production/runs")
         session = await c.open_session(body.bay_id, body.direction)
         await audit(
             c,
             principal.name,
             AuditAction.SESSION_OPENED,
-            session.plate or "no plate yet",
+            run_target(session) if session.is_run else session.plate or "no plate yet",
             direction=session.direction.value,
             session_id=str(session.id),
         )
@@ -672,7 +678,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             c,
             principal.name,
             AuditAction.SESSION_CLOSED,
-            session.plate or "no plate",
+            run_target(session),
             ai_count=session.ai_count,
             session_id=str(session.id),
         )
@@ -698,7 +704,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             c,
             principal.name,
             AuditAction.SESSION_RECONCILED,
-            session.plate or "no plate",
+            run_target(session),
             ai_count=session.ai_count,
             manual_count=session.manual_count,
             variance=session.variance,
@@ -726,7 +732,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             c,
             principal.name,
             AuditAction.SESSION_APPROVED,
-            session.plate or "no plate",
+            run_target(session),
             reason=body.reason.value,
             note=body.note,
             variance=session.variance,
@@ -751,22 +757,30 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             REPLAYS.labels("crossing").inc()
             session = await c.sessions.get_open_for_bay(body.bay_id)
             return SessionOut.of(session) if session else None
+        # a line that counts a product makes runs, whatever direction the node names:
+        # nothing goes back across a production line
+        product = await product_of_line(c, body.bay_id)
+        direction = SessionDirection.PRODUCED if product else body.direction
         crossing = CrateCrossing(
             track_id=body.track_id,
             camera_id=body.camera_id,
-            direction=body.direction,
+            direction=direction,
             confidence=body.confidence,
             crossed_at=body.crossed_at,
             crates=body.units,
             agreement=body.agreement,
         )
         try:
+            if product and await c.sessions.get_open_for_bay(body.bay_id) is None:
+                if await c.effective(AUTO_OPEN_DIRECTION, c.settings.auto_open_direction):
+                    with suppress(RunError):  # another crossing opened it first
+                        await open_run(c, body.bay_id)
             session = await c.record_crossing(body.bay_id, crossing)
         except Exception:
             if body.event_id is not None:  # not applied: a retry must not be refused
                 await c.ingest.release(body.event_id)
             raise
-        CROSSINGS.labels(body.direction.value).inc(body.units)
+        CROSSINGS.labels(direction.value).inc(body.units)
         return SessionOut.of(session) if session else None
 
     @app.post(
@@ -806,7 +820,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         cams = [cam for b in await c.bays.list_all() for cam in await c.cameras.list_for_bay(b.id)]
         return SummaryOut(
             sessions_today=len(today),
-            crates_today=sum(s.ai_count for s in today),
+            crates_today=sum(s.ai_count for s in today if not s.is_run),  # runs make units
             open_sessions=sum(1 for s in today if s.status is SessionStatus.OPEN),
             verified_sessions=len(verified),
             mean_accuracy=(
@@ -1357,6 +1371,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     add_fleet_routes(app, get_container, audit)
     add_crate_routes(app, get_container, audit)
     add_product_type_routes(app, get_container, audit)
+    add_production_routes(app, get_container, audit)
     add_manifest_routes(app, get_container, audit)
     add_report_routes(app, get_container, audit)
     add_webhook_routes(app, get_container, audit)

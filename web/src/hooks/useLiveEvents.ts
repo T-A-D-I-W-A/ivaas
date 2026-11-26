@@ -41,6 +41,7 @@ export function useLiveEvents(): boolean {
           queryClient.invalidateQueries({ queryKey: ["analysis"] });
         } else {
           queryClient.invalidateQueries({ queryKey: ["sessions"] });
+          queryClient.invalidateQueries({ queryKey: ["production"] });
           queryClient.invalidateQueries({ queryKey: ["summary"] });
           queryClient.invalidateQueries({ queryKey: ["cameras"] });
         }

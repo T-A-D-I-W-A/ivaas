@@ -157,6 +157,34 @@ async def test_session_round_trip_including_plate_last_seen(backend):
 
 
 @both
+async def test_a_production_run_keeps_its_name_plan_and_product(backend):
+    """Migration 0031: what makes a session a run survives a save and a read."""
+    _, _, sessions, _ = backend
+    run = session(
+        direction=SessionDirection.PRODUCED,
+        ai_count=480,
+        run_label="Batch 4412, shift A",
+        planned_units=5000,
+        product_name="Snack packets",
+        unit_singular="packet",
+        unit_plural="packets",
+    )
+    await sessions.save(run)
+    got = await sessions.get(run.id)
+    assert got.is_run and got.ai_count == 480
+    assert (got.run_label, got.planned_units) == ("Batch 4412, shift A", 5000)
+    assert (got.product_name, got.unit_singular, got.unit_plural) == (
+        "Snack packets",
+        "packet",
+        "packets",
+    )
+    truck = session()
+    await sessions.save(truck)
+    plain = await sessions.get(truck.id)
+    assert not plain.is_run and plain.run_label is None and plain.planned_units is None
+
+
+@both
 async def test_list_recent_filters_and_orders_newest_first(backend):
     _, _, sessions, _ = backend
     t0 = datetime.now(UTC)

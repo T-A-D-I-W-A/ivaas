@@ -4,6 +4,9 @@ import type {
   EdgeNode,
   Camera,
   Overview,
+  ProductionLine,
+  ProductionRun,
+  ProductionSummary,
   Session,
   Site,
   Summary,
@@ -249,3 +252,65 @@ export const staffAs = (who: "platform" | "litzim" | "support") =>
         ],
         tenant: null,
       };
+
+// --- production (ADR 0002) ---------------------------------------------------------------
+
+export const packetsBay: Bay = {
+  ...bay,
+  name: "Line 2",
+  product_type: "Snack packets",
+  unit_singular: "packet",
+  unit_plural: "packets",
+  product_assigned: true,
+};
+
+export const productionRun = (over: Partial<ProductionRun> = {}): ProductionRun => ({
+  id: "r1",
+  bay_id: packetsBay.id,
+  status: "closed",
+  run_label: "Batch 4412",
+  product_name: "Snack packets",
+  unit_singular: "packet",
+  unit_plural: "packets",
+  opened_at: "2026-11-26T06:00:00Z",
+  closed_at: "2026-11-26T10:00:00Z",
+  ai_count: 4800,
+  manual_count: null,
+  variance: null,
+  accuracy: null,
+  planned_units: null,
+  progress: null,
+  rate_per_min: 20,
+  elapsed_s: 14400,
+  approval_reason: null,
+  approved_by: null,
+  approval_note: null,
+  ...over,
+});
+
+export const productionLine = (over: Partial<ProductionLine> = {}): ProductionLine => ({
+  bay_id: packetsBay.id,
+  name: "Line 2",
+  site_id: "s",
+  product_name: "Snack packets",
+  unit_singular: "packet",
+  unit_plural: "packets",
+  counter: "line",
+  cameras_online: 1,
+  cameras_total: 1,
+  open_run: null,
+  units_today: null,
+  runs_today: 0,
+  last_run: null,
+  ...over,
+});
+
+export const productionSummary = (over: Partial<ProductionSummary> = {}): ProductionSummary => ({
+  days: 7,
+  target: 0.95,
+  products: [],
+  open_runs: 0,
+  lines: 1,
+  lines_without_camera: 0,
+  ...over,
+});

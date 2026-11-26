@@ -3,7 +3,7 @@
 | Item | Detail |
 | --- | --- |
 | Document date | 9 November 2026 |
-| Status | **Scope and architecture drafted (§12 to §16, 26 November 2026).** Nothing is built. Camera points as specified in June 2026; the site has not yet been surveyed. |
+| Status | **N0 to N3 built on `feature/nfl-product-type` (26 November 2026): product types, counters, unit labels, production runs and the NFL area of the portal.** Detector, footage and the pilot are not started: they need NFL footage. Camera points as specified in June 2026; the site has not yet been surveyed. |
 | Client / platform | NFL Snacks & Treats / Cassava (IVaaS, Video Analytics as a Service) |
 | Branch | `feature/nfl-product-type` first, then `feature/nfl-product-counting` (§15). The old remote `feature/nfl-snacks-counting-module` is behind `main` and is not reused. |
 | Related | [ADR 0002: product type, not crate](../adr/0002-product-type-generalisation.md); `docs/IVaaS_Use_Cases.docx` (UC-01 to UC-23, Bakers Inn) |
@@ -386,3 +386,48 @@ The migration for N1 is `0030`; the face work takes `0031`
 | Units mixed in one total | A figure that adds packets to cartons | Totals per product type, tested |
 | The counter works on a clean clip and fails in production | A figure we cannot defend | Held-out clips, error against a manual count, and "not measured" until there is data |
 | NFL footage is used beyond NFL | A breach of confidence | Model registered to the tenant; written permission before wider use |
+
+## 17. The production area of the portal (built)
+
+NFL does not use the crate screens with other words. A tenant whose counting points have
+all been given a product works in its own part of the portal; a tenant that has none works
+in the crate screens exactly as before; one with both sees both. The portal decides from
+the bays themselves (`web/src/api/module.ts`), not from a setting that could disagree.
+
+| Screen | What it is for |
+| --- | --- |
+| Overview (`/production`, the landing page for a production tenant) | Every line: its cameras, its open run with count, rate and progress against plan, today's output. Output and accuracy per product, never added across products |
+| Runs | Start a run (name, plan), close it, rename it. Filter by status |
+| Reference counts | Enter the production record's figure **blind**: the camera's count is not on screen until it is recorded. Disputed runs are signed off here, with a reason, leaving both counts as they were |
+| Accuracy | Per product against the target, run by run, least accurate first. Closed runs with no reference count are named as left out, not counted as correct |
+| Lines & products | Create a product (unit, how it is counted), give a counting point one. Giving a point a product is what makes it a line |
+
+What a production tenant does not see: Dashboard, Command, Balances, Crate Control, Fleet,
+Drivers, Bay Kiosk, Tally Sheets, Exceptions, Daily Reports. Role names say "Line Operator".
+
+**A run is a session** (`direction = produced`), so closing, reconciling and signing off are
+the rules Bakers Inn already trusts. Migration `0031` adds its name, plan and the product it
+counted as it was when it opened, so moving a line to another product cannot relabel history.
+
+**What was done so that nothing leaks the other way**
+- A run never counts backwards, whatever direction a node names.
+- Runs are excluded from crates out and back, from the daily report's dispatched/returned
+  and from the crate summary; the daily report carries `produced` separately.
+- Overview insights judge runs by run rules. "Loads without a number plate" would otherwise
+  be raised for every run, because a run never has a plate.
+- The live feed, alerts, history, Live View and the two alert emails word a run as a run, in
+  its own unit, and link to Reference counts.
+- The sign-in panel no longer promises crates and trucks.
+
+**Not built yet**
+- Reports: the daily report's PDF and Excel do not print `produced`; there is no per-shift
+  production report. Needs NFL's format (Q2, Q3).
+- Tally template and import in NFL's units (N4): reference counts are typed in one by one.
+- Per-product cap on a crossing: the ingest schema still caps one crossing at 40.
+- Command centre, bay plan and timeline are still truck-shaped; a tenant with both lines and
+  bays sees them on a line.
+- Scheduled runs (a shift opens and closes itself). A run opens by a person, or on the first
+  count when auto-open is on; closing is always a person.
+- A detector picker on the product form (the API accepts a registered model version).
+- Not measured on NFL footage: the `line`, `settle` and `presence` counters have unit tests
+  and nothing else until there is footage.

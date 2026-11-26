@@ -28,6 +28,8 @@ export interface FeedItem {
   cameraId?: string;
   /** a session event, so a live copy and the stored record are not both shown */
   dedupe?: string;
+  /** where "open" should take someone, when it is not the truck-load reconciliation page */
+  route?: string;
 }
 
 export type MarkKind = "opened" | "plate" | "crates" | "closed";
@@ -65,6 +67,17 @@ const signed = (n: number) => (n > 0 ? `+${n}` : String(n));
 const clock = (ms: number) =>
   new Date(ms).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
+
+/** A production run is spoken of as a run: no truck, no plate, no sheet (ADR 0002). */
+export const RUN_ROUTE = "/production/reconcile";
+const isRun = (s: { direction?: string | null }) => s.direction === "produced";
+const runTitle = (label: string | null | undefined) => label ?? "unnamed run";
+/** "4,800 packets": a run's figures are read by people, so they carry their separators. */
+const units = (n: number, u: Unit) => `${fmt(n)} ${n === 1 ? u.one : u.many}`;
+const unitFrom = (
+  x: { unit_singular?: string | null; unit_plural?: string | null },
+  fallback: Unit,
+): Unit => (x.unit_singular && x.unit_plural ? { one: x.unit_singular, many: x.unit_plural } : fallback);
 
 export function attention({
   cameras,
@@ -188,7 +201,15 @@ export function attention({
   }
 
   const open = sessions?.find((s) => s.status === "open");
-  if (open) {
+  if (open && isRun(open)) {
+    items.push({
+      key: alertKey("open", open.id),
+      severity: "info",
+      title: "Run counting",
+      detail: `${runTitle(open.run_label)} · ${units(open.ai_count, unitFrom(open, unit))} so far.`,
+      at: Date.parse(open.opened_at),
+    });
+  } else if (open) {
     items.push({
       key: alertKey("open", open.id),
       severity: "info",
@@ -198,6 +219,20 @@ export function attention({
     });
   }
   for (const s of (sessions ?? []).filter((x) => x.status === "disputed").slice(0, 3)) {
+    if (isRun(s)) {
+      items.push({
+        key: alertKey("disputed", s.id),
+        severity: "warn",
+        title: `Run ${runTitle(s.run_label)} disputed`,
+        detail:
+          s.manual_count !== null && s.variance !== null
+            ? `AI ${fmt(s.ai_count)} against the production record ${fmt(s.manual_count)} (${signed(s.variance)}). Needs a sign-off.`
+            : "Needs a sign-off.",
+        at: s.closed_at ? Date.parse(s.closed_at) : null,
+        route: RUN_ROUTE,
+      });
+      continue;
+    }
     items.push({
       key: alertKey("disputed", s.id),
       severity: "warn",
@@ -209,7 +244,9 @@ export function attention({
       at: s.closed_at ? Date.parse(s.closed_at) : null,
     });
   }
-  const waiting = (sessions ?? []).filter((x) => x.status === "closed").length;
+  const closed = (sessions ?? []).filter((x) => x.status === "closed");
+  const waitingRuns = closed.filter(isRun).length;
+  const waiting = closed.length - waitingRuns;
   if (waiting) {
     items.push({
       key: alertKey("awaiting", waiting),
@@ -217,6 +254,16 @@ export function attention({
       title: `${plural(waiting, "load")} waiting for a manual count`,
       detail: "Enter the sheet figures on Reconciliation to measure accuracy.",
       at: null,
+    });
+  }
+  if (waitingRuns) {
+    items.push({
+      key: alertKey("awaiting-runs", waitingRuns),
+      severity: "info",
+      title: `${plural(waitingRuns, "run")} waiting for a reference count`,
+      detail: "Enter the production figures under Reference counts to measure accuracy.",
+      at: null,
+      route: RUN_ROUTE,
     });
   }
   // the camera insight restates the per-camera items above
@@ -242,6 +289,10 @@ export function history(
 ): FeedItem[] {
   const items: FeedItem[] = [];
   for (const s of sessions ?? []) {
+    if (isRun(s)) {
+      items.push(...runHistory(s, unit));
+      continue;
+    }
     const plate = s.plate ?? "No plate";
     items.push({
       key: `hist-open-${s.id}`,
@@ -287,9 +338,142 @@ export function history(
   return items.sort((a, b) => (b.at ?? 0) - (a.at ?? 0)).slice(0, limit);
 }
 
+/** A run's story: when it started and how it ended, in the words of the production floor. */
+function runHistory(s: Session, fallback: Unit): FeedItem[] {
+  const unit = unitFrom(s, fallback);
+  const name = runTitle(s.run_label);
+  const items: FeedItem[] = [
+    {
+      key: `hist-open-${s.id}`,
+      severity: "info",
+      title: `Run started · ${name}`,
+      detail: s.planned_units ? `Planned ${units(s.planned_units, unit)}.` : "No plan set.",
+      at: Date.parse(s.opened_at),
+      dedupe: `${s.id}:opened`,
+      route: RUN_ROUTE,
+    },
+  ];
+  if (!s.closed_at) return items;
+  const base = { key: `hist-close-${s.id}`, at: Date.parse(s.closed_at), dedupe: `${s.id}:closed`, route: RUN_ROUTE };
+  if (s.status === "reconciled" && s.manual_count !== null) {
+    items.push({
+      ...base,
+      severity: (s.accuracy ?? 0) >= ACCURACY_TARGET ? "good" : "warn",
+      title: `Checked · ${name}`,
+      detail: `AI ${fmt(s.ai_count)}, production record ${fmt(s.manual_count)}${s.variance ? ` (${signed(s.variance)})` : ", an exact match"}.`,
+    });
+  } else if (s.status === "disputed") {
+    items.push({
+      ...base,
+      severity: "warn",
+      title: `Disputed · ${name}`,
+      detail: `AI ${fmt(s.ai_count)}${s.manual_count !== null ? `, production record ${fmt(s.manual_count)}` : ""}.`,
+    });
+  } else if (s.status === "approved") {
+    items.push({
+      ...base,
+      severity: "info",
+      title: `Signed off · ${name}`,
+      detail: `Difference accepted by ${s.approved_by ?? "a supervisor"}. The counts are unchanged.`,
+    });
+  } else {
+    items.push({
+      ...base,
+      severity: "good",
+      title: `Run closed · ${name}`,
+      detail: `${units(s.ai_count, unit)} counted. Waiting for a reference count.`,
+    });
+  }
+  return items;
+}
+
 export interface Known {
   plate: string | null;
   ai_count: number;
+}
+
+/** A production run's live events, as a run: counted, closed, checked, signed off. */
+function interpretRun(
+  m: LiveMessage,
+  ai: number,
+  prev: Known | undefined,
+  fallback: Unit,
+  key: (what: string) => string,
+): { items: FeedItem[]; marks: Mark[] } {
+  const items: FeedItem[] = [];
+  const marks: Mark[] = [];
+  const d = m.data;
+  const str = (k: string) => (typeof d[k] === "string" ? (d[k] as string) : null);
+  const num = (k: string) => (typeof d[k] === "number" ? (d[k] as number) : null);
+  const id = str("id");
+  const unit = unitFrom({ unit_singular: str("unit_singular"), unit_plural: str("unit_plural") }, fallback);
+  const name = runTitle(str("run_label"));
+
+  if (m.subject === "ivaas.session.opened") {
+    items.push({
+      key: key("opened"),
+      severity: "info",
+      title: `Run started · ${name}`,
+      detail: num("planned_units") ? `Planned ${units(num("planned_units")!, unit)}.` : "No plan set.",
+      at: m.at,
+      dedupe: `${id}:opened`,
+      route: RUN_ROUTE,
+    });
+    marks.push({ key: key("opened"), at: m.at, kind: "opened", label: "start" });
+  } else if (m.subject === "ivaas.session.updated") {
+    const delta = prev ? ai - prev.ai_count : 0;
+    if (delta > 0) {
+      items.push({
+        key: key("units"),
+        severity: "info",
+        title: `+${units(delta, unit)} counted`,
+        detail: `${fmt(ai)} in ${name} so far.`,
+        at: m.at,
+        route: RUN_ROUTE,
+      });
+      marks.push({ key: key("units"), at: m.at, kind: "crates", label: `+${delta}` });
+    }
+  } else if (m.subject === "ivaas.session.closed") {
+    items.push({
+      key: key("closed"),
+      severity: "good",
+      title: `Run closed · ${name}`,
+      detail: `${units(ai, unit)} counted. Waiting for a reference count.`,
+      at: m.at,
+      dedupe: `${id}:closed`,
+      route: RUN_ROUTE,
+    });
+    marks.push({ key: key("closed"), at: m.at, kind: "closed", label: fmt(ai) });
+  } else if (m.subject === "ivaas.session.reconciled") {
+    const manual = num("manual_count");
+    const variance = num("variance");
+    const accuracy = num("accuracy");
+    items.push({
+      key: key("reconciled"),
+      severity: accuracy !== null && accuracy >= ACCURACY_TARGET ? "good" : "warn",
+      title: `Reference count recorded · ${name}`,
+      detail:
+        manual === null
+          ? "Reference count recorded."
+          : variance
+            ? `Production record says ${fmt(manual)}, AI counted ${fmt(ai)} (${signed(variance)}).`
+            : `Production record says ${fmt(manual)}. Matches the AI count.`,
+      at: m.at,
+      dedupe: `${id}:closed`,
+      route: RUN_ROUTE,
+    });
+  } else if (m.subject === "ivaas.session.approved") {
+    items.push({
+      key: key("approved"),
+      severity: "info",
+      title: `Difference signed off · ${name}`,
+      detail: "A supervisor accepted the difference. The counts are unchanged.",
+      at: m.at,
+      dedupe: `${id}:closed`,
+      route: RUN_ROUTE,
+    });
+  }
+  return { items, marks };
 }
 
 /**
@@ -317,6 +501,12 @@ export function interpret(
     const ai = num("ai_count") ?? prev?.ai_count ?? 0;
     const name = plate ?? "the truck";
     const key = (what: string) => `live-${id}-${what}-${m.at}`;
+
+    if (str("direction") === "produced") {
+      const run = interpretRun(m, ai, prev, unit, key);
+      known.set(id, { plate: null, ai_count: ai });
+      return run;
+    }
 
     if (m.subject === "ivaas.session.opened") {
       items.push({

@@ -173,6 +173,8 @@ def balances(
     no key (no plate, no route) are grouped under "" and shown as such."""
     table: dict[str, Balance] = defaultdict(lambda: Balance(""))
     for s in sessions:
+        if s.is_run:
+            continue  # a production run is neither crates out nor crates back
         k = key_of(s) or ""
         b = table[k]
         b.key = k

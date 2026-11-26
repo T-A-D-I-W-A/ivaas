@@ -93,6 +93,7 @@ class AuditAction(StrEnum):
     PRODUCT_TYPE_SAVED = "product_type_saved"
     PRODUCT_TYPE_REMOVED = "product_type_removed"
     BAY_PRODUCT_TYPE_SET = "bay_product_type_set"
+    RUN_UPDATED = "run_updated"
 
 
 @dataclass(frozen=True)

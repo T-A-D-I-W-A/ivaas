@@ -147,6 +147,11 @@ class SessionRow(Base):
     override_note: Mapped[str | None] = mapped_column(String(280))
     override_by: Mapped[str | None] = mapped_column(String(128))
     override_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    run_label: Mapped[str | None] = mapped_column(String(120))
+    planned_units: Mapped[int | None] = mapped_column(Integer)
+    product_name: Mapped[str | None] = mapped_column(String(80))
+    unit_singular: Mapped[str | None] = mapped_column(String(24))
+    unit_plural: Mapped[str | None] = mapped_column(String(24))
 
 
 def _session_to_domain(r: SessionRow) -> LoadingSession:
@@ -173,6 +178,11 @@ def _session_to_domain(r: SessionRow) -> LoadingSession:
         override_note=r.override_note,
         override_by=r.override_by,
         override_at=r.override_at,
+        run_label=r.run_label,
+        planned_units=r.planned_units,
+        product_name=r.product_name,
+        unit_singular=r.unit_singular,
+        unit_plural=r.unit_plural,
     )
 
 
@@ -353,6 +363,11 @@ class PostgresSessionRepository:
             "override_note": session.override_note,
             "override_by": session.override_by,
             "override_at": session.override_at,
+            "run_label": session.run_label,
+            "planned_units": session.planned_units,
+            "product_name": session.product_name,
+            "unit_singular": session.unit_singular,
+            "unit_plural": session.unit_plural,
         }
         stmt = insert(SessionRow).values(**values)
         stmt = stmt.on_conflict_do_update(index_elements=[SessionRow.id], set_=values)

@@ -99,6 +99,12 @@ APPROVAL_REASONS = {
     "ai_miscount": "AI miscount",
     "other": "Other",
 }
+#: the same reasons, worded for a production run: what is removed is product, not crates
+RUN_APPROVAL_REASONS = {
+    **APPROVAL_REASONS,
+    "damaged_removed": "Damaged or rejected product removed",
+    "sheet_error": "Error in the production record",
+}
 ACCEPT_REASONS = {
     "damaged_crates": "Damaged crates",
     "camera_blocked": "Camera blocked",
@@ -192,8 +198,30 @@ class QueueAlertEmails:
         elif subject == SUBJECT_CRATE_ACCEPTED:
             await self._crates_signed_off(payload)
 
+    @staticmethod
+    def _run_rows(p: dict, bay: str) -> list[tuple[str, str]]:
+        """What a production run's email says: its name, line and product, in its unit.
+        A run has no truck and no plate, and it counts units, not crates."""
+        many = str(p.get("unit_plural") or "units")
+        rows = [
+            ("Run", str(p.get("run_label") or "unnamed run")),
+            ("Line", bay),
+            ("Product", str(p.get("product_name") or "not recorded")),
+            ("AI count", str(p.get("count_of_record"))),
+            (
+                "Reference count",
+                "not entered" if p.get("manual_count") is None else str(p["manual_count"]),
+            ),
+        ]
+        if p.get("variance") is not None:
+            rows.append(("Difference", f"{p['variance']:+d} {many}"))
+        return rows
+
     async def _load_signed_off(self, p: dict) -> None:
         bay = await self._bay_name(p.get("bay_id"))
+        if p.get("direction") == "produced":
+            await self._run_signed_off(p, bay)
+            return
         plate = p.get("plate") or "no plate read"
         reason = str(p.get("approval_reason") or "")
         rows = [
@@ -214,6 +242,24 @@ class QueueAlertEmails:
         rows.append(("When", _when(p.get("approved_at"))))
         message = render(
             f"Load signed off: {plate} at {bay}", rows, SIGN_OFF_NOTE, self._link("/sessions")
+        )
+        await self.alerts.queue(AlertKind.SIGN_OFF, sign_off_key("load", p["id"]), message)
+
+    async def _run_signed_off(self, p: dict, bay: str) -> None:
+        name = str(p.get("run_label") or "unnamed run")
+        reason = str(p.get("approval_reason") or "")
+        rows = self._run_rows(p, bay) + [
+            ("Signed off by", str(p.get("approved_by") or "not recorded")),
+            ("Reason", RUN_APPROVAL_REASONS.get(reason, reason or "not recorded")),
+        ]
+        if p.get("approval_note"):
+            rows.append(("Note", str(p["approval_note"])))
+        rows.append(("When", _when(p.get("approved_at"))))
+        message = render(
+            f"Run signed off: {name} on {bay}",
+            rows,
+            SIGN_OFF_NOTE,
+            self._link("/production/reconcile"),
         )
         await self.alerts.queue(AlertKind.SIGN_OFF, sign_off_key("load", p["id"]), message)
 
@@ -257,6 +303,20 @@ class QueueAlertEmails:
 
     async def _discrepancy(self, p: dict) -> None:
         bay = await self._bay_name(p.get("bay_id"))
+        if p.get("direction") == "produced":
+            name = str(p.get("run_label") or "unnamed run")
+            rows = self._run_rows(p, bay)
+            if p.get("accuracy") is not None:
+                rows.append(("Accuracy", _pct(p["accuracy"])))
+            message = render(
+                f"Count disputed: {name} on {bay}",
+                rows,
+                "The AI count and the reference count disagree by more than the accuracy "
+                "target. A site manager needs to review the run and sign it off.",
+                self._link("/production/reconcile"),
+            )
+            await self.alerts.queue(AlertKind.DISCREPANCY, discrepancy_key(p["id"]), message)
+            return
         plate = p.get("plate") or "no plate read"
         ai, manual = p.get("count_of_record"), p.get("manual_count")
         rows = [

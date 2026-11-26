@@ -160,7 +160,7 @@ function Tile({
         <div className="pointer-events-none absolute left-2 top-2 z-[3] flex items-center gap-1.5 rounded-md bg-black/60 px-2 py-1 text-[11px] font-semibold text-white backdrop-blur">
           <span className="dot h-1.5 w-1.5 animate-pulse bg-accent" />
           <AnimatedNumber value={load.ai_count} className="num" /> {unit.many}
-          {load.plate && <span className="num text-white/70">· {load.plate}</span>}
+          {load.direction !== "produced" && load.plate && <span className="num text-white/70">· {load.plate}</span>}
         </div>
       )}
 
@@ -211,6 +211,7 @@ function Focused({
   onClose: () => void;
 }) {
   const unit = useUnit();
+  const isLine = !!useScope().bay?.product_assigned;
   const streaming = isStreaming(camera, mediaUp);
   const chip = streaming ? LIVE_CHIP.online : camera.status === "degraded" ? LIVE_CHIP.degraded : LIVE_CHIP.offline;
   // "last frame 3 min ago" has to keep moving while it is on screen
@@ -289,16 +290,20 @@ function Focused({
         </dl>
 
         <div className="border-t border-line px-4 py-3">
-          <div className="eyebrow">Load at the bay</div>
+          <div className="eyebrow">{load?.direction === "produced" || isLine ? "Current run" : "Load at the bay"}</div>
           {load ? (
             <div className="mt-1 flex items-baseline gap-2">
               <AnimatedNumber value={load.ai_count} className="num text-2xl font-bold text-ink" />
               <span className="text-xs text-muted">
-                {unit.many} · {load.plate ?? "plate not read"} · since {time(load.opened_at)}
+                {/* a run has no truck: it is named by what it is, not by a plate nobody reads */}
+                {unit.many} · {load.direction === "produced" ? (load.run_label ?? "unnamed run") : (load.plate ?? "plate not read")} · since{" "}
+                {time(load.opened_at)}
               </span>
             </div>
           ) : (
-            <p className="mt-1 text-sm text-muted">Bay clear. No session is open.</p>
+            <p className="mt-1 text-sm text-muted">
+              {isLine ? "No run is open on this line." : "Bay clear. No session is open."}
+            </p>
           )}
         </div>
 
@@ -343,6 +348,7 @@ export default function LiveView() {
   const [said, setSaid] = useState("");
 
   const bayId = useScope().bay?.id;
+  const bayIsLine = !!useScope().bay?.product_assigned;
   const unit = useUnit();
   const cameras = useQuery({
     queryKey: ["cameras", bayId],
@@ -392,7 +398,7 @@ export default function LiveView() {
               <>
                 {" · "}
                 <span className="text-ink">
-                  load at the bay: <AnimatedNumber value={load.ai_count} className="num font-bold" /> {unit.many}
+                  {load.direction === "produced" ? "run counting" : "load at the bay"}: <AnimatedNumber value={load.ai_count} className="num font-bold" /> {unit.many}
                 </span>
               </>
             )}
@@ -497,7 +503,7 @@ export default function LiveView() {
             <div className="card">
               <EmptyState
                 title={all.length ? "No cameras match this filter" : "No cameras registered"}
-                body={all.length ? "Clear the filter to see the rest of the wall." : "Add cameras to this bay to see their feeds here."}
+                body={all.length ? "Clear the filter to see the rest of the wall." : `Add cameras to this ${bayIsLine ? "line" : "bay"} to see their feeds here.`}
               />
             </div>
           )

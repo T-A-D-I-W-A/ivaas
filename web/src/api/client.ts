@@ -29,6 +29,12 @@ import type {
   EnrollmentToken,
   EvidenceClip,
   Balance,
+  BayProduct,
+  ProductType,
+  ProductionLine,
+  ProductionRun,
+  ProductionSummary,
+  CounterStrategy,
   FiledReport,
   FleetImport,
   ManifestException,
@@ -566,4 +572,45 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ manual_count }),
     }),
+  // production (ADR 0002): lines, runs and the products they count -------------------
+  productTypes: () => request<ProductType[]>("/api/v1/product-types"),
+  createProductType: (body: ProductTypeInput) =>
+    request<ProductType>("/api/v1/product-types", { method: "POST", body: JSON.stringify(body) }),
+  updateProductType: (id: string, body: ProductTypeInput) =>
+    request<ProductType>(`/api/v1/product-types/${id}`, { method: "PUT", body: JSON.stringify(body) }),
+  deleteProductType: (id: string) =>
+    request<void>(`/api/v1/product-types/${id}`, { method: "DELETE" }),
+  setBayProduct: (bayId: string, productTypeId: string | null) =>
+    request<BayProduct>(`/api/v1/bays/${bayId}/product-type`, {
+      method: "PUT",
+      body: JSON.stringify({ product_type_id: productTypeId }),
+    }),
+  productionLines: () => request<ProductionLine[]>("/api/v1/production/lines"),
+  productionRuns: (q: { bayId?: string; status?: string; days?: number } = {}) => {
+    const p = new URLSearchParams({ days: String(q.days ?? 7), limit: "200" });
+    if (q.bayId) p.set("bay_id", q.bayId);
+    if (q.status) p.set("status", q.status);
+    return request<ProductionRun[]>(`/api/v1/production/runs?${p}`);
+  },
+  startRun: (bay_id: string, label?: string, planned_units?: number) =>
+    request<ProductionRun>("/api/v1/production/runs", {
+      method: "POST",
+      body: JSON.stringify({ bay_id, label: label || null, planned_units: planned_units ?? null }),
+    }),
+  editRun: (id: string, label: string | null, planned_units: number | null) =>
+    request<ProductionRun>(`/api/v1/production/runs/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify({ label, planned_units }),
+    }),
+  productionSummary: (days = 7) =>
+    request<ProductionSummary>(`/api/v1/production/summary?days=${days}`),
 };
+
+export interface ProductTypeInput {
+  name: string;
+  unit_singular: string;
+  unit_plural: string;
+  counter: CounterStrategy;
+  model_ref?: string | null;
+  max_units_per_crossing?: number;
+}

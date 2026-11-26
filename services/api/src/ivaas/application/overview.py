@@ -119,6 +119,9 @@ class OperationsOverview:
         bays = [b for b in await self.bays.list_all() if bay_id is None or b.id == bay_id]
         cams = [c for b in bays for c in await self.cameras.list_for_bay(b.id)]
         one, many, mixed = await unit_for_bays(self.product_types, [b.id for b in bays])
+        # a counting point that makes a product is a line; the rest are bays
+        lines = await self.product_types.assignments() if self.product_types else {}
+        place = "line" if bays and all(b.id in lines for b in bays) else "bay"
 
         daily = self._daily(rows, today, days)
         todays = [s for s in rows if s.opened_at.date() == today]
@@ -147,11 +150,70 @@ class OperationsOverview:
             throughput=self._trend([float(d.sessions) for d in daily], recent, prior, "sessions"),
             accuracy=self._accuracy_trend(daily, recent, prior),
             daily=daily,
-            insights=self._insights(rows, verified, cams, recent, prior, one, many),
+            insights=self._insights(rows, verified, cams, recent, prior, one, many, place),
             unit_singular=one,
             unit_plural=many,
             mixed_units=mixed,
         )
+
+    @staticmethod
+    def _run_insights(runs: list[LoadingSession], many: str, place: str) -> list[Insight]:
+        """What needs a person's eye among production runs, in the words of the floor."""
+        out: list[Insight] = []
+
+        def noun(n: int) -> str:
+            return "run" if n == 1 else "runs"
+
+        awaiting = [s for s in runs if s.status is SessionStatus.CLOSED]
+        if awaiting:
+            out.append(
+                Insight(
+                    "runs_awaiting_reference",
+                    Severity.INFO,
+                    f"{len(awaiting)} {noun(len(awaiting))} awaiting a reference count",
+                    "Accuracy cannot be measured until these are checked under Reference counts.",
+                    metric=str(len(awaiting)),
+                )
+            )
+        disputed = [s for s in runs if s.status is SessionStatus.DISPUTED]
+        if disputed:
+            net = sum(s.variance or 0 for s in disputed)
+            out.append(
+                Insight(
+                    "runs_disputed",
+                    Severity.WARN,
+                    f"{len(disputed)} {noun(len(disputed))} disputed",
+                    f"Net variance {net:+d} {many} against the reference count. "
+                    "Review the footage, then sign them off.",
+                    metric=f"{net:+d}",
+                )
+            )
+        checked = [s for s in runs if s.accuracy is not None]
+        if checked:
+            mean = _mean([s.accuracy or 0 for s in checked]) or 0
+            below = [s for s in checked if (s.accuracy or 0) < TARGET_ACCURACY]
+            if mean >= TARGET_ACCURACY:
+                out.append(
+                    Insight(
+                        "runs_accuracy_on_target",
+                        Severity.GOOD,
+                        "Counting accuracy is meeting the 95% target",
+                        f"{mean * 100:.1f}% across {len(checked)} checked {noun(len(checked))}.",
+                        metric=f"{mean * 100:.1f}%",
+                    )
+                )
+            else:
+                out.append(
+                    Insight(
+                        "runs_accuracy_below_target",
+                        Severity.CRITICAL,
+                        f"Counting accuracy is {mean * 100:.1f}%, below the 95% target",
+                        f"{len(below)} of {len(checked)} checked {noun(len(checked))} fell short. "
+                        f"Check camera placement and lighting at the {place}.",
+                        metric=f"{mean * 100:.1f}%",
+                    )
+                )
+        return out
 
     def _daily(self, rows: list[LoadingSession], today: date, days: int) -> list[DayPoint]:
         """One point per day, including the days on which nothing moved."""
@@ -221,8 +283,14 @@ class OperationsOverview:
         prior: list[DayPoint],
         one: str = "crate",
         many: str = "crates",
+        place: str = "bay",
     ) -> list[Insight]:
         out: list[Insight] = []
+        # a production run has no truck, no plate and no manual sheet: it is judged in
+        # its own words below, and never by the truck-load rules
+        runs = [s for s in rows if s.is_run]
+        rows = [s for s in rows if not s.is_run]
+        verified = [s for s in verified if not s.is_run]
 
         if not cams:
             # an empty bay counts nothing, which must not read as "all clear"
@@ -230,7 +298,7 @@ class OperationsOverview:
                 Insight(
                     "no_cameras",
                     Severity.WARN,
-                    "No cameras registered at this bay",
+                    f"No cameras registered at this {place}",
                     "Nothing can be counted here until a camera is added on the Cameras screen.",
                     metric="0",
                 )
@@ -300,7 +368,7 @@ class OperationsOverview:
                         Severity.CRITICAL,
                         f"Counting accuracy is {mean * 100:.1f}%, below the 95% target",
                         f"{len(below)} of {len(verified)} verified loads fell short. "
-                        "Check camera placement and lighting at the bay.",
+                        f"Check camera placement and lighting at the {place}.",
                         metric=f"{mean * 100:.1f}%",
                     )
                 )
@@ -318,6 +386,8 @@ class OperationsOverview:
                     metric=str(len(unplated)),
                 )
             )
+
+        out += self._run_insights(runs, many, place)
 
         r, p = _mean([float(d.crates) for d in recent]), _mean([float(d.crates) for d in prior])
         change = _pct_change(r, p)

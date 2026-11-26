@@ -31,6 +31,8 @@ class CameraStatus(StrEnum):
 class SessionDirection(StrEnum):
     LOADING = "loading"
     OFFLOADING = "offloading"
+    #: a production run: units made on a line, with no truck and nothing going back (ADR 0002)
+    PRODUCED = "produced"
 
 
 class SessionStatus(StrEnum):
@@ -200,6 +202,19 @@ class LoadingSession:
     override_note: str | None = None
     override_by: str | None = None
     override_at: datetime | None = None
+    #: a production run's own name (a batch, an order, a shift) and what it was meant to
+    #: make; None where nobody said, and then shown as not set rather than as zero
+    run_label: str | None = None
+    planned_units: int | None = None
+    #: what the run counted, as it was when the run opened: moving the line to another
+    #: product later must not relabel history
+    product_name: str | None = None
+    unit_singular: str | None = None
+    unit_plural: str | None = None
+
+    @property
+    def is_run(self) -> bool:
+        return self.direction is SessionDirection.PRODUCED
 
     def attach_plate(self, read: PlateRead) -> None:
         if self.status is not SessionStatus.OPEN:
@@ -250,7 +265,8 @@ class LoadingSession:
     def record_crossing(self, crossing: CrateCrossing) -> None:
         if self.status is not SessionStatus.OPEN:
             raise SessionClosedError(self.id)
-        if crossing.direction is self.direction:
+        if self.is_run or crossing.direction is self.direction:
+            # a production run only ever adds: nothing goes back across a line
             self.ai_count += crossing.crates
         else:
             # crates carried back across the line undo their count, never below zero

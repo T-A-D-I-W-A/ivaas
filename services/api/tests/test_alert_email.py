@@ -176,6 +176,61 @@ def test_a_signed_off_load_is_emailed_once_with_who_why_and_the_unchanged_counts
     assert message.to == ("admin@bakers-inn.example",)
 
 
+def _disputed_run(c, admin, units=24, manual=30):
+    """A line making snack packets, one run counted, checked against a different figure."""
+    bay = c.get("/api/v1/bays", headers=admin).json()[0]["id"]
+    cams = {x["role"]: x["id"] for x in c.get(f"/api/v1/bays/{bay}/cameras", headers=admin).json()}
+    made = {"name": "Snack packets", "unit_singular": "packet", "unit_plural": "packets"}
+    product = c.post("/api/v1/product-types", json=made, headers=admin).json()
+    c.put(
+        f"/api/v1/bays/{bay}/product-type", json={"product_type_id": product["id"]}, headers=admin
+    )
+    run = c.post(
+        "/api/v1/production/runs", json={"bay_id": bay, "label": "Batch 4412"}, headers=admin
+    ).json()["id"]
+    crossing = {
+        "bay_id": bay,
+        "camera_id": cams["chokepoint"],
+        "track_id": 1,
+        "direction": "loading",
+        "units": units,
+        "confidence": 0.9,
+        "crossed_at": T0.isoformat(),
+    }
+    c.post("/api/v1/ingest/crossings", json=crossing, headers=SERVICE)
+    c.post(f"/api/v1/sessions/{run}/close", headers=admin)
+    r = c.post(f"/api/v1/sessions/{run}/reconcile", json={"manual_count": manual}, headers=admin)
+    assert r.json()["status"] == "disputed", r.text
+    return run
+
+
+def test_a_disputed_run_is_emailed_as_a_run_in_its_own_unit(world):
+    c, admin, container, mail, _ = world
+    switch_on(c, admin)
+    _disputed_run(c, admin)
+    c.deliver()
+    [message] = mail.sent
+    assert message.subject == "Count disputed: Batch 4412 on Loading Bay"
+    text = message.text
+    assert "-6 packets" in text and "Reference count" in text and "Snack packets" in text
+    for truck_word in ("crates", "Truck", "Manual count", "no plate"):
+        assert truck_word not in text, truck_word
+    assert "/production/reconcile" in text
+
+
+def test_a_signed_off_run_says_who_and_why_in_the_words_of_a_production_floor(world):
+    c, admin, container, mail, _ = world
+    switch_on(c, admin)
+    run = _disputed_run(c, admin)
+    body = {"reason": "damaged_removed", "note": "six packets binned"}
+    assert c.post(f"/api/v1/sessions/{run}/approve", json=body, headers=admin).status_code == 200
+    c.deliver()
+    [message] = [m for m in mail.sent if m.subject.startswith("Run signed off")]
+    assert message.subject == "Run signed off: Batch 4412 on Loading Bay"
+    assert "Damaged or rejected product removed" in message.text
+    assert "six packets binned" in message.text and "crates" not in message.text
+
+
 def test_a_crate_exception_a_supervisor_accepts_is_emailed_once(world):
     c, admin, container, mail, _ = world
     switch_on(c, admin)

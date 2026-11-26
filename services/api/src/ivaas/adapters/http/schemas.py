@@ -162,6 +162,8 @@ class BayOut(BaseModel):
     product_type: str = "Crates"
     unit_singular: str = "crate"
     unit_plural: str = "crates"
+    #: true once the bay was given a product type: it is then a counting line
+    product_assigned: bool = False
 
     @classmethod
     def of(cls, bay: Bay, product: ProductType | None = None) -> BayOut:
@@ -170,6 +172,7 @@ class BayOut(BaseModel):
                 "product_type": product.name,
                 "unit_singular": product.unit_singular,
                 "unit_plural": product.unit_plural,
+                "product_assigned": True,
             }
             if product
             else {}
@@ -335,6 +338,12 @@ class SessionOut(BaseModel):
     override_at: datetime | None = None
     #: what the load is taken to have carried: the correction if any, else the AI count
     count_of_record: int = 0
+    #: set on a production run (direction "produced"); empty on a truck load
+    run_label: str | None = None
+    planned_units: int | None = None
+    product_name: str | None = None
+    unit_singular: str | None = None
+    unit_plural: str | None = None
 
     @classmethod
     def of(cls, s: LoadingSession, *, has_register: bool = False) -> SessionOut:
@@ -364,6 +373,11 @@ class SessionOut(BaseModel):
             override_by=s.override_by,
             override_at=s.override_at,
             count_of_record=s.count_of_record,
+            run_label=s.run_label,
+            planned_units=s.planned_units,
+            product_name=s.product_name,
+            unit_singular=s.unit_singular,
+            unit_plural=s.unit_plural,
         )
 
 

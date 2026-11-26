@@ -6,7 +6,7 @@ export type CameraRole =
   | "chokepoint"
   | "lpr";
 export type CameraStatus = "online" | "degraded" | "offline";
-export type Direction = "loading" | "offloading";
+export type Direction = "loading" | "offloading" | "produced";
 export type SessionStatus = "open" | "closed" | "reconciled" | "disputed" | "approved";
 
 export interface Site {
@@ -25,6 +25,8 @@ export interface Bay {
   product_type?: string;
   unit_singular?: string;
   unit_plural?: string;
+  /** true once the bay was given a product type: it is then a counting line */
+  product_assigned?: boolean;
 }
 
 export interface Camera {
@@ -88,6 +90,102 @@ export interface Session {
   override_by?: string | null;
   override_at?: string | null;
   count_of_record?: number;
+  /** set on a production run (direction "produced"); empty on a truck load */
+  run_label?: string | null;
+  planned_units?: number | null;
+  product_name?: string | null;
+  unit_singular?: string | null;
+  unit_plural?: string | null;
+}
+
+/** What a line counts, and how (ADR 0002). */
+export type CounterStrategy = "stack" | "line" | "settle" | "presence";
+
+export interface ProductType {
+  id: string;
+  name: string;
+  unit_singular: string;
+  unit_plural: string;
+  counter: CounterStrategy;
+  model_ref: string | null;
+  max_units_per_crossing: number;
+  /** the built-in crate type: it cannot be edited or removed */
+  builtin: boolean;
+}
+
+export interface BayProduct {
+  bay_id: string;
+  product_type: ProductType;
+  assigned: boolean;
+}
+
+/** A production run: what one line made over one stretch of time. */
+export interface ProductionRun {
+  id: string;
+  bay_id: string;
+  status: SessionStatus;
+  run_label: string | null;
+  product_name: string | null;
+  unit_singular: string;
+  unit_plural: string;
+  opened_at: string;
+  closed_at: string | null;
+  /** what the camera counted: never changed by a correction or a sign-off */
+  ai_count: number;
+  /** the reference count a person entered; null until there is one */
+  manual_count: number | null;
+  variance: number | null;
+  accuracy: number | null;
+  planned_units: number | null;
+  /** share of the plan counted so far; null where no plan was set */
+  progress: number | null;
+  /** units a minute so far; null until the run is long enough to say */
+  rate_per_min: number | null;
+  elapsed_s: number;
+  approval_reason: ApprovalReason | null;
+  approved_by: string | null;
+  approval_note: string | null;
+}
+
+export interface ProductionLine {
+  bay_id: string;
+  name: string;
+  site_id: string;
+  product_name: string;
+  unit_singular: string;
+  unit_plural: string;
+  counter: CounterStrategy;
+  cameras_online: number;
+  cameras_total: number;
+  open_run: ProductionRun | null;
+  /** counted by runs opened today; null when nothing was measured today */
+  units_today: number | null;
+  runs_today: number;
+  last_run: ProductionRun | null;
+}
+
+export interface ProductTotal {
+  product_name: string;
+  unit_singular: string;
+  unit_plural: string;
+  units: number;
+  runs: number;
+  verified_runs: number;
+  runs_below_target: number;
+  /** null while no run of this product has a reference count */
+  mean_accuracy: number | null;
+  aggregate_error: number | null;
+  awaiting_reference: number;
+  disputed: number;
+}
+
+export interface ProductionSummary {
+  days: number;
+  target: number;
+  products: ProductTotal[];
+  open_runs: number;
+  lines: number;
+  lines_without_camera: number;
 }
 
 /** How sure the platform is which truck a load was. */
