@@ -376,7 +376,12 @@ class CrossingIn(BaseModel):
     camera_id: UUID
     track_id: int
     direction: SessionDirection
-    crates: int = Field(default=1, ge=1, le=40, description="crates in the object that crossed")
+    #: units in the object that crossed. `crates` is the name edge nodes in the field
+    #: still post (ADR 0002); send one of the two, not both with different values.
+    units: int | None = Field(
+        default=None, ge=1, le=40, description="units in the object that crossed"
+    )
+    crates: int | None = Field(default=None, ge=1, le=40, description="deprecated alias of `units`")
     confidence: float = Field(ge=0, le=1)
     crossed_at: datetime
     #: share of per-frame height estimates that agreed with `crates`; optional, so
@@ -385,6 +390,14 @@ class CrossingIn(BaseModel):
     #: set by the edge node when it spools the event; a replay with the same id is
     #: acknowledged and skipped, so a crash mid-delivery cannot count crates twice
     event_id: UUID | None = None
+
+    @model_validator(mode="after")
+    def _one_count(self) -> CrossingIn:
+        if self.units is not None and self.crates is not None and self.units != self.crates:
+            raise ValueError("`units` and `crates` disagree; send `units`")
+        if self.units is None:
+            self.units = self.crates if self.crates is not None else 1
+        return self
 
 
 class PlateReadIn(BaseModel):

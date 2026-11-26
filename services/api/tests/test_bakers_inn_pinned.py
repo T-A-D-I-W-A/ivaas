@@ -79,17 +79,13 @@ def test_a_session_reports_its_count_as_ai_count_and_variance(client):
     s = client.post("/api/v1/sessions", json={"bay_id": bay["id"], "direction": "loading"}).json()
     _cross(client, bay, cam, crates=10)
     client.post(f"/api/v1/sessions/{s['id']}/close")
-    done = client.post(
-        f"/api/v1/sessions/{s['id']}/reconcile", json={"manual_count": 12}
-    ).json()
+    done = client.post(f"/api/v1/sessions/{s['id']}/reconcile", json={"manual_count": 12}).json()
     assert done["ai_count"] == 10 and done["manual_count"] == 12 and done["variance"] == -2
 
 
 def test_the_tally_sheet_is_still_the_bakers_inn_crate_tally_sheet():
     wb = load_workbook(
-        io.BytesIO(
-            tally_template("Bakers Inn", ["Bay 1"], target=0.95, made=date(2026, 11, 26))
-        )
+        io.BytesIO(tally_template("Bakers Inn", ["Bay 1"], target=0.95, made=date(2026, 11, 26)))
     )
     text = {
         str(c.value)

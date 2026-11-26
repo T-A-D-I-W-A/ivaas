@@ -78,6 +78,14 @@ BODIES: dict[tuple[str, str], object] = {
     ("PUT", "/api/v1/drivers/{driver_id}"): {"name": "B driver", "badge_code": "B0001"},
     ("PUT", "/api/v1/drivers/{driver_id}/pin"): {"pin": "1234"},
     ("PUT", "/api/v1/bays/{bay_id}/standard"): {"columns": 1, "layers": 14},
+    ("GET", "/api/v1/bays/{bay_id}/product-type"): None,
+    ("PUT", "/api/v1/bays/{bay_id}/product-type"): {"product_type_id": None},
+    ("PUT", "/api/v1/product-types/{product_id}"): {
+        "name": "B packets",
+        "unit_singular": "packet",
+        "unit_plural": "packets",
+    },
+    ("DELETE", "/api/v1/product-types/{product_id}"): None,
     ("POST", "/api/v1/bays/{bay_id}/check-in"): {
         "badge": "BI0042",
         "direction": "loading",
@@ -206,6 +214,11 @@ def world():
         driver = c.post(
             "/api/v1/drivers", json={"name": "A driver", "badge_code": "BI0042"}, headers=a
         ).json()
+        product = c.post(
+            "/api/v1/product-types",
+            json={"name": "A packets", "unit_singular": "packet", "unit_plural": "packets"},
+            headers=a,
+        ).json()
         txn = c.post(
             f"/api/v1/bays/{bay['id']}/check-in",
             json={"badge": "BI0042", "direction": "loading", "declared_units": 1},
@@ -243,6 +256,7 @@ def world():
             "model_id": model["id"],
             "vehicle_id": vehicle["id"],
             "driver_id": driver["id"],
+            "product_id": product["id"],
             "txn_id": txn["id"],
             "exception_id": str(exception.id),
             "endpoint_id": hook["id"],

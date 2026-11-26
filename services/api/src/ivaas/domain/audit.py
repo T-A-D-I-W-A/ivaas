@@ -90,6 +90,9 @@ class AuditAction(StrEnum):
     CRATE_TRANSACTION_ACCEPTED = "crate_transaction_accepted"
     USER_EMAIL_CHANGED = "user_email_changed"
     ALERT_EMAIL_TESTED = "alert_email_tested"
+    PRODUCT_TYPE_SAVED = "product_type_saved"
+    PRODUCT_TYPE_REMOVED = "product_type_removed"
+    BAY_PRODUCT_TYPE_SET = "bay_product_type_set"
 
 
 @dataclass(frozen=True)

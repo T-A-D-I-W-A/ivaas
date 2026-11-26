@@ -236,6 +236,7 @@ class Container:
     evidence: Any
     fleet: Any
     crate_control: Any
+    product_types: Any
     manifests: Any
     exceptions: Any
     reports: Any
@@ -862,6 +863,9 @@ async def build_container(settings: Settings) -> Container:
         from ivaas.adapters.persistence.crate_control_postgres import PostgresCrateControlStore
 
         crate_control: Any = PostgresCrateControlStore(pg_sessionmaker)
+        from ivaas.adapters.persistence.product_types_postgres import PostgresProductTypeStore
+
+        product_types: Any = PostgresProductTypeStore(pg_sessionmaker)
         from ivaas.adapters.persistence.manifests_postgres import (
             PostgresExceptionStore,
             PostgresManifestStore,
@@ -941,6 +945,9 @@ async def build_container(settings: Settings) -> Container:
         from ivaas.adapters.persistence.crate_control_postgres import InMemoryCrateControlStore
 
         crate_control = PerTenant(InMemoryCrateControlStore)
+        from ivaas.adapters.persistence.product_types_postgres import InMemoryProductTypeStore
+
+        product_types = PerTenant(InMemoryProductTypeStore)
         from ivaas.adapters.persistence.manifests_postgres import (
             InMemoryExceptionStore,
             InMemoryManifestStore,
@@ -1072,6 +1079,7 @@ async def build_container(settings: Settings) -> Container:
         evidence=evidence,
         fleet=fleet,
         crate_control=crate_control,
+        product_types=product_types,
         manifests=manifests,
         exceptions=exceptions,
         reports=reports,

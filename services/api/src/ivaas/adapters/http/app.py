@@ -41,6 +41,7 @@ from ivaas.adapters.http.manifest_routes import add_manifest_routes
 from ivaas.adapters.http.media import files
 from ivaas.adapters.http.model_routes import add_model_routes
 from ivaas.adapters.http.platform_routes import add_platform_routes
+from ivaas.adapters.http.product_type_routes import add_product_type_routes
 from ivaas.adapters.http.report_routes import add_report_routes
 from ivaas.adapters.http.schemas import (
     AcknowledgeIn,
@@ -750,7 +751,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             direction=body.direction,
             confidence=body.confidence,
             crossed_at=body.crossed_at,
-            crates=body.crates,
+            crates=body.units,
             agreement=body.agreement,
         )
         try:
@@ -759,7 +760,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             if body.event_id is not None:  # not applied: a retry must not be refused
                 await c.ingest.release(body.event_id)
             raise
-        CROSSINGS.labels(body.direction.value).inc(body.crates)
+        CROSSINGS.labels(body.direction.value).inc(body.units)
         return SessionOut.of(session) if session else None
 
     @app.post(
@@ -1349,6 +1350,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     add_evidence_routes(app, get_container, audit)
     add_fleet_routes(app, get_container, audit)
     add_crate_routes(app, get_container, audit)
+    add_product_type_routes(app, get_container, audit)
     add_manifest_routes(app, get_container, audit)
     add_report_routes(app, get_container, audit)
     add_webhook_routes(app, get_container, audit)
