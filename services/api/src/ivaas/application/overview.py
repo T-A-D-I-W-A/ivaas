@@ -14,6 +14,7 @@ from datetime import date, datetime, time, timedelta
 from enum import StrEnum
 from uuid import UUID
 
+from ivaas.application.product_types import unit_for_bays
 from ivaas.domain.models import CameraStatus, LoadingSession, SessionStatus
 from ivaas.ports.repositories import BayReader, CameraReader, Clock, SessionReader
 
@@ -82,6 +83,11 @@ class Overview:
     accuracy: Trend
     daily: list[DayPoint]
     insights: list[Insight]
+    #: what the counts are counts of (ADR 0002); `mixed_units` when the bays in scope
+    #: count different things and the totals above therefore add unlike units
+    unit_singular: str = "crate"
+    unit_plural: str = "crates"
+    mixed_units: bool = False
 
 
 def _pct_change(current: float | None, prior: float | None) -> float | None:
@@ -101,6 +107,7 @@ class OperationsOverview:
     cameras: CameraReader
     bays: BayReader
     clock: Clock
+    product_types: object | None = None
 
     async def __call__(self, days: int = 14, bay_id: UUID | None = None) -> Overview:
         days = max(2, min(MAX_DAYS, days))
@@ -111,6 +118,7 @@ class OperationsOverview:
         rows = await self.sessions.list_recent(since=since, limit=MAX_SESSIONS, bay_id=bay_id)
         bays = [b for b in await self.bays.list_all() if bay_id is None or b.id == bay_id]
         cams = [c for b in bays for c in await self.cameras.list_for_bay(b.id)]
+        one, many, mixed = await unit_for_bays(self.product_types, [b.id for b in bays])
 
         daily = self._daily(rows, today, days)
         todays = [s for s in rows if s.opened_at.date() == today]
@@ -139,7 +147,10 @@ class OperationsOverview:
             throughput=self._trend([float(d.sessions) for d in daily], recent, prior, "sessions"),
             accuracy=self._accuracy_trend(daily, recent, prior),
             daily=daily,
-            insights=self._insights(rows, verified, cams, recent, prior),
+            insights=self._insights(rows, verified, cams, recent, prior, one, many),
+            unit_singular=one,
+            unit_plural=many,
+            mixed_units=mixed,
         )
 
     def _daily(self, rows: list[LoadingSession], today: date, days: int) -> list[DayPoint]:
@@ -208,6 +219,8 @@ class OperationsOverview:
         cams: list,
         recent: list[DayPoint],
         prior: list[DayPoint],
+        one: str = "crate",
+        many: str = "crates",
     ) -> list[Insight]:
         out: list[Insight] = []
 
@@ -232,7 +245,8 @@ class OperationsOverview:
                     "cameras_offline",
                     Severity.CRITICAL if len(offline) == len(cams) else Severity.WARN,
                     f"{len(offline)} of {len(cams)} cameras are not streaming",
-                    f"{names}{more}. Crates passing an offline camera are not counted.",
+                    f"{names}{more}. "
+                    f"{many.capitalize()} passing an offline camera are not counted.",
                     metric=f"{len(cams) - len(offline)}/{len(cams)}",
                 )
             )
@@ -259,7 +273,7 @@ class OperationsOverview:
                     "disputed",
                     Severity.WARN,
                     f"{len(disputed)} load{'s' if len(disputed) > 1 else ''} disputed",
-                    f"Net variance {net:+d} crates against the manual count. "
+                    f"Net variance {net:+d} {many} against the manual count. "
                     "Review the footage, then approve or correct them.",
                     metric=f"{net:+d}",
                 )
@@ -313,9 +327,9 @@ class OperationsOverview:
                 Insight(
                     "throughput_shift",
                     Severity.INFO,
-                    f"Crate throughput is {'up' if rising else 'down'} "
+                    f"{one.capitalize()} throughput is {'up' if rising else 'down'} "
                     f"{abs(change) * 100:.0f}% on the previous period",
-                    f"{r:.0f} crates a day against {p:.0f} over the period before it.",
+                    f"{r:.0f} {many} a day against {p:.0f} over the period before it.",
                     metric=f"{change * 100:+.0f}%",
                 )
             )

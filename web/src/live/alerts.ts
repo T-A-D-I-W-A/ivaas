@@ -7,7 +7,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { api } from "../api/client";
 import { useMediaServerUp } from "../api/media";
-import { useScope } from "../api/scope";
+import { useScope, useUnit } from "../api/scope";
 import type { Acknowledgement } from "../api/types";
 import { type FeedItem, type Severity, attention } from "./activity";
 
@@ -25,6 +25,7 @@ export const SEVERITY_LABEL: Record<Severity, string> = {
 
 export function useAlerts() {
   const { bay } = useScope();
+  const unit = useUnit();
   const bayId = bay?.id;
   const mediaUp = useMediaServerUp();
   const cameras = useQuery({ queryKey: ["cameras", bayId], queryFn: () => api.cameras(bayId!), enabled: !!bayId });
@@ -47,6 +48,7 @@ export function useAlerts() {
     insights: overview.data?.insights,
     nodes: nodes.data?.filter((n) => n.site_id === siteId),
     openExceptions: exceptions.data?.length,
+    unit,
   }).map((a) => ({ ...a, ack: byKey.get(a.key) }));
 
   const active = all.filter((a) => !a.ack);

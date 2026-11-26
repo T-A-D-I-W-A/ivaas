@@ -9,6 +9,7 @@
  *
  * Nothing here estimates or fills in a figure the platform did not send.
  */
+import { CRATE, type Unit, counted } from "../api/unit";
 import type { LiveMessage } from "../api/live";
 import type { Camera, EdgeNode, Insight, Session } from "../api/types";
 
@@ -72,7 +73,10 @@ export function attention({
   insights,
   nodes,
   openExceptions,
+  unit = CRATE,
 }: {
+  /** what the bay counts (ADR 0002); crates unless told otherwise */
+  unit?: Unit;
   cameras: Camera[] | undefined;
   mediaUp: boolean | undefined;
   sessions: Session[] | undefined;
@@ -189,7 +193,7 @@ export function attention({
       key: alertKey("open", open.id),
       severity: "info",
       title: "Truck at the bay",
-      detail: `${open.plate ?? "Plate not read yet"} · ${plural(open.ai_count, "crate")} counted so far.`,
+      detail: `${open.plate ?? "Plate not read yet"} · ${counted(open.ai_count, unit)} counted so far.`,
       at: Date.parse(open.opened_at),
     });
   }
@@ -231,7 +235,11 @@ export function attention({
 }
 
 /** Session records as a history: when each load opened and how it ended. */
-export function history(sessions: Session[] | undefined, limit = 20): FeedItem[] {
+export function history(
+  sessions: Session[] | undefined,
+  limit = 20,
+  unit: Unit = CRATE,
+): FeedItem[] {
   const items: FeedItem[] = [];
   for (const s of sessions ?? []) {
     const plate = s.plate ?? "No plate";
@@ -272,7 +280,7 @@ export function history(sessions: Session[] | undefined, limit = 20): FeedItem[]
         ...base,
         severity: "good",
         title: `Load closed · ${plate}`,
-        detail: `${plural(s.ai_count, "crate")} counted. Waiting for the manual count.`,
+        detail: `${counted(s.ai_count, unit)} counted. Waiting for the manual count.`,
       });
     }
   }
@@ -293,6 +301,7 @@ export function interpret(
   m: LiveMessage,
   known: Map<string, Known>,
   bayId: string | undefined,
+  unit: Unit = CRATE,
 ): { items: FeedItem[]; marks: Mark[] } {
   const items: FeedItem[] = [];
   const marks: Mark[] = [];
@@ -335,7 +344,7 @@ export function interpret(
         items.push({
           key: key("crates"),
           severity: "info",
-          title: `+${plural(delta, "crate")} counted`,
+          title: `+${counted(delta, unit)} counted`,
           detail: `${fmt(ai)} on ${name} so far.`,
           at: m.at,
         });
@@ -346,7 +355,7 @@ export function interpret(
         key: key("closed"),
         severity: "good",
         title: `Load closed · ${plate ?? "no plate"}`,
-        detail: `${plural(ai, "crate")} counted. Waiting for the manual count.`,
+        detail: `${counted(ai, unit)} counted. Waiting for the manual count.`,
         at: m.at,
         dedupe: `${id}:closed`,
       });

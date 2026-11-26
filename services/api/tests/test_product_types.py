@@ -218,3 +218,64 @@ def test_both_fields_agreeing_count_once_and_disagreeing_is_refused(client):
 
 def test_no_count_field_at_all_is_one_unit(client):
     assert _count(client) == 1
+
+
+# --- unit labels (ADR 0002) ----------------------------------------------------------------
+
+
+def _assign_packets(client) -> dict:
+    bay = _bay(client)
+    pid = client.post("/api/v1/product-types", json=PACKETS).json()["id"]
+    client.put(f"/api/v1/bays/{bay['id']}/product-type", json={"product_type_id": pid})
+    return bay
+
+
+def test_a_bay_says_what_it_counts_and_defaults_to_crates(client):
+    bay = _bay(client)
+    assert (bay["product_type"], bay["unit_singular"], bay["unit_plural"]) == (
+        "Crates",
+        "crate",
+        "crates",
+    )
+    _assign_packets(client)
+    again = _bay(client)
+    assert (again["product_type"], again["unit_plural"]) == ("Snack packets", "packets")
+
+
+def test_the_overview_names_its_unit(client):
+    default = client.get("/api/v1/analytics/overview?days=7").json()
+    assert (default["unit_plural"], default["mixed_units"]) == ("crates", False)
+    bay = _assign_packets(client)
+    body = client.get(f"/api/v1/analytics/overview?days=7&bay_id={bay['id']}").json()
+    assert (body["unit_singular"], body["unit_plural"], body["mixed_units"]) == (
+        "packet",
+        "packets",
+        False,
+    )
+
+
+def test_insights_speak_in_the_bays_unit_and_in_crates_by_default(client):
+    def insight_text(body) -> str:
+        return " ".join(i["title"] + " " + i["detail"] for i in body["insights"])
+
+    assert "Crates passing an offline camera are not counted" in insight_text(
+        client.get("/api/v1/analytics/overview?days=7").json()
+    )
+    bay = _assign_packets(client)
+    text = insight_text(client.get(f"/api/v1/analytics/overview?days=7&bay_id={bay['id']}").json())
+    assert "Packets passing an offline camera are not counted" in text
+    assert "crate" not in text.lower()
+
+
+def test_bays_on_different_products_are_never_added_up_as_one_unit(client):
+    first = _bay(client)
+    site = client.get("/api/v1/sites").json()[0]
+    second = client.post(f"/api/v1/sites/{site['id']}/bays", json={"name": "Belt 2"}).json()
+    pid = client.post("/api/v1/product-types", json=PACKETS).json()["id"]
+    client.put(f"/api/v1/bays/{second['id']}/product-type", json={"product_type_id": pid})
+    mixed = client.get("/api/v1/analytics/overview?days=7").json()
+    assert mixed["mixed_units"] is True
+    assert (mixed["unit_singular"], mixed["unit_plural"]) == ("unit", "units")
+    # scoped to either bay, it is one unit again
+    one = client.get(f"/api/v1/analytics/overview?days=7&bay_id={first['id']}").json()
+    assert (one["unit_plural"], one["mixed_units"]) == ("crates", False)

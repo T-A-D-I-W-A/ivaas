@@ -21,6 +21,10 @@ export interface Bay {
   name: string;
   height_m: number;
   width_m: number;
+  /** what the bay counts (ADR 0002); absent from an API older than product types */
+  product_type?: string;
+  unit_singular?: string;
+  unit_plural?: string;
 }
 
 export interface Camera {
@@ -166,6 +170,10 @@ export interface Overview {
   accuracy: Trend;
   daily: DayPoint[];
   insights: Insight[];
+  unit_singular?: string;
+  unit_plural?: string;
+  /** the bays in scope count different things, so the totals above add unlike units */
+  mixed_units?: boolean;
 }
 
 export type AuditAction =

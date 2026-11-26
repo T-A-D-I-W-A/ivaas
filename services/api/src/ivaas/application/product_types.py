@@ -12,7 +12,7 @@ from typing import Any
 from uuid import UUID
 
 from ivaas.domain.edge import EdgeNode
-from ivaas.domain.product_type import ProductType, stamped_config
+from ivaas.domain.product_type import CRATE, ProductType, stamped_config
 
 
 async def bay_of(c: Any, node: EdgeNode) -> UUID | None:
@@ -52,3 +52,21 @@ async def restamp_bay(c: Any, bay_id: UUID) -> list[tuple[EdgeNode, str]]:
             await c.edge.save_node(node)
             changed.append((node, before))
     return changed
+
+
+async def unit_for_bays(store: Any, bay_ids: list[UUID]) -> tuple[str, str, bool]:
+    """The unit a set of bays counts in: (singular, plural, mixed).
+
+    Bays on one product type share its unit. Bays on different ones do not: adding
+    packets to crates would make a figure that means nothing, so the answer is the
+    neutral "unit"/"units" with `mixed` set, and a screen can say so instead of
+    pretending the total is one thing."""
+    kinds: dict[UUID, ProductType] = {}
+    for bay_id in bay_ids:
+        pid = await store.assigned(bay_id) if store is not None else None
+        product = (await store.get(pid) if pid else None) or CRATE
+        kinds[product.id] = product
+    if len(kinds) > 1:
+        return "unit", "units", True
+    only = next(iter(kinds.values()), CRATE)
+    return only.unit_singular, only.unit_plural, False

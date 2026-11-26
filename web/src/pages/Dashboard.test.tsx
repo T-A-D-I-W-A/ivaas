@@ -12,10 +12,11 @@ function api({
   over = overview(),
   cameras = [camera({ status: "online" })],
   sessions = [session()],
+  theBay = bay,
 } = {}) {
   server.use(
     http.get("/api/v1/analytics/overview", () => HttpResponse.json(over)),
-    http.get("/api/v1/bays", () => HttpResponse.json([bay])),
+    http.get("/api/v1/bays", () => HttpResponse.json([theBay])),
     http.get("/api/v1/sessions", () => HttpResponse.json(sessions)),
     http.get(`/api/v1/bays/${bay.id}/cameras`, () => HttpResponse.json(cameras)),
     http.get("/api/v1/assistant/status", () =>
@@ -29,6 +30,30 @@ function api({
 const card = (label: string) => screen.getByText(label).closest("article") as HTMLElement;
 
 describe("operations dashboard", () => {
+  it("speaks in the bay's own unit once it has a product type (ADR 0002)", async () => {
+    const packets = {
+      ...bay,
+      product_type: "Snack packets",
+      unit_singular: "packet",
+      unit_plural: "packets",
+    };
+    api({
+      theBay: packets,
+      // the API words its own insights in the bay's unit; this test is about the portal's text
+      over: overview({ insights: [] }),
+      sessions: [session({ status: "open", ai_count: 37, plate: "ABC 1234" })],
+    });
+    renderPage(<Dashboard me={me(["operator"])} />);
+
+    await screen.findByText("+18%");
+    expect(within(card("Packets today")).getByText("120")).toBeInTheDocument();
+    expect(screen.queryByText("Crates today")).not.toBeInTheDocument();
+    expect(await screen.findByRole("status")).toHaveAccessibleName("Packets counted: 37");
+    expect(screen.getByText(/packet counting, plate matching and reconciliation/)).toBeInTheDocument();
+    expect(screen.getByText("Packets counted per day, with verified accuracy against the 95% target")).toBeInTheDocument();
+    expect(screen.queryByText(/crate/i)).not.toBeInTheDocument();
+  });
+
   it("shows each KPI with its value and its change on the prior period", async () => {
     api();
     renderPage(<Dashboard me={me(["admin"])} />);

@@ -10,6 +10,7 @@ import { useQuery } from "@tanstack/react-query";
 import { type ReactNode, createContext, useContext, useEffect, useMemo, useState } from "react";
 import { api } from "./client";
 import type { Bay, Site } from "./types";
+import { type Unit, unitOf } from "./unit";
 
 const KEY = "ivaas.bay";
 
@@ -71,6 +72,16 @@ export function ScopeProvider({ children, enabled = true }: { children: ReactNod
     loading: bays.isLoading,
   };
   return <ScopeContext.Provider value={value}>{children}</ScopeContext.Provider>;
+}
+
+/** The word the selected bay counts in: crates unless it was given a product type. */
+export function useUnit(): Unit {
+  const { bay } = useScope();
+  const one = bay?.unit_singular;
+  const many = bay?.unit_plural;
+  // stable between renders: effects depend on it, and a new object each time would
+  // resubscribe the live feed and clear it
+  return useMemo(() => unitOf({ unit_singular: one, unit_plural: many }), [one, many]);
 }
 
 export function useScope(): Scope {

@@ -20,6 +20,7 @@ import {
   YAxis,
 } from "recharts";
 import type { DayPoint } from "../api/types";
+import { CRATE, type Unit, cap } from "../api/unit";
 import { useChartEntrance } from "../motion";
 
 const TOKENS = ["brand", "accent", "line", "muted", "faint", "good", "warn", "surface"] as const;
@@ -99,8 +100,16 @@ export function Sparkline({
 const dayLabel = (iso: string) =>
   new Date(iso).toLocaleDateString([], { day: "numeric", month: "short" });
 
-/** Crates moved per day, with verified accuracy tracked against the 95% target. */
-export function ThroughputChart({ daily, height = 260 }: { daily: DayPoint[]; height?: number }) {
+/** Units moved per day (crates unless told otherwise), with verified accuracy tracked against the 95% target. */
+export function ThroughputChart({
+  daily,
+  height = 260,
+  unit = CRATE,
+}: {
+  daily: DayPoint[];
+  height?: number;
+  unit?: Unit;
+}) {
   const c = useChartTheme();
   // bars grow and the accuracy line draws in, but only when that will certainly finish
   const entrance = useChartEntrance();
@@ -153,7 +162,7 @@ export function ThroughputChart({ daily, height = 260 }: { daily: DayPoint[]; he
           formatter={(value, name) =>
             name === "accuracy"
               ? [`${value}%`, "Accuracy"]
-              : [String(value ?? "—"), "Crates"]
+              : [String(value ?? "—"), cap(unit.many)]
           }
         />
         <Bar

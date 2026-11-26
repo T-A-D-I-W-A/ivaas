@@ -13,7 +13,8 @@ import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../api/client";
 import { useMediaServerUp } from "../api/media";
-import { useScope } from "../api/scope";
+import { useScope, useUnit } from "../api/scope";
+import { cap } from "../api/unit";
 import type { Camera } from "../api/types";
 import { ThroughputChart } from "../components/charts";
 import { AccuracyDots } from "../components/command/accuracy";
@@ -134,6 +135,7 @@ function Stat({
 export default function Command() {
   const still = useReducedMotion();
   const { bay } = useScope();
+  const unit = useUnit();
   const mediaUp = useMediaServerUp();
 
   const cameras = useQuery({
@@ -220,7 +222,7 @@ export default function Command() {
   // ---- what the rail says
   // acknowledged alerts leave this panel; the alerts page keeps them
   const needs = alerts.active;
-  const activity = mergeActivity(live.items, history(sessions.data));
+  const activity = mergeActivity(live.items, history(sessions.data, 20, unit));
 
   const [windowKey, setWindowKey] = useState<WindowKey>("4h");
   const online = o?.cameras_online ?? cams.filter((c) => c.status === "online").length;
@@ -262,7 +264,7 @@ export default function Command() {
       {/* headline figures */}
       <section aria-label="Today" className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <Stat
-          label="Crates today"
+          label={`${cap(unit.many)} today`}
           value={o ? o.crates_today.toLocaleString() : "—"}
           icon={Boxes}
           footer={open ? `${open.ai_count.toLocaleString()} on the truck at the bay` : "No truck at the bay"}
@@ -347,7 +349,7 @@ export default function Command() {
                 {open ? (
                   <div role="status" aria-live="polite" className="rounded-xl border border-white/10 bg-black/55 px-4 py-2.5 backdrop-blur">
                     <div className="text-[10px] font-bold uppercase tracking-[0.16em] text-white/60">
-                      Crates counted · {open.direction}
+                      {cap(unit.many)} counted · {open.direction}
                     </div>
                     <motion.div
                       key={open.ai_count}
@@ -491,11 +493,11 @@ export default function Command() {
 
         <section className="card grid min-w-0 sm:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)]">
           <div className="min-w-0 p-4">
-            <h2 className="panel-title">Crates per day</h2>
+            <h2 className="panel-title">{cap(unit.many)} per day</h2>
             <p className="text-xs text-muted">Last {o?.days ?? 14} days, with verified accuracy</p>
             <div className="mt-2 -ml-2">
               {o?.daily.length ? (
-                <ThroughputChart daily={o.daily} height={210} />
+                <ThroughputChart daily={o.daily} height={210} unit={unit} />
               ) : (
                 <EmptyState title="No activity yet" body="The chart fills as trucks are counted." />
               )}

@@ -452,6 +452,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         await audit(c, principal.name, AuditAction.SITE_CREATED, site.name, site_id=str(site.id))
         return SiteOut.of(site)
 
+    async def bay_outs(c: Container, bays: list[Bay]) -> list[BayOut]:
+        """Each bay with what it counts: its product type, or crates by default."""
+        assigned = await c.product_types.assignments()
+        types = {p.id: p for p in await c.product_types.list()}
+        return [BayOut.of(b, types.get(assigned.get(b.id))) for b in bays]
+
     @app.get(
         "/api/v1/sites/{site_id}/bays",
         response_model=list[BayOut],
@@ -469,7 +475,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         ]
         if not mine:
             raise NotFoundError(f"site {site_id} not found")
-        return [BayOut.of(b) for b in mine]
+        return await bay_outs(c, mine)
 
     @app.post(
         "/api/v1/sites/{site_id}/bays",
@@ -503,7 +509,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def list_bays(
         principal: Principal = Depends(current_principal), c: Container = Depends(get_container)
     ) -> list[BayOut]:
-        return [BayOut.of(b) for b in await visible_bays(c, principal, P.TOPOLOGY_READ)]
+        return await bay_outs(c, await visible_bays(c, principal, P.TOPOLOGY_READ))
 
     @app.get(
         "/api/v1/bays/{bay_id}/cameras",

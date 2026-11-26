@@ -11,7 +11,7 @@ import { type ReactNode, createContext, useContext, useEffect, useRef, useState 
 import { useLocation, useNavigate } from "react-router-dom";
 import { api } from "../api/client";
 import { onLive } from "../api/live";
-import { useScope } from "../api/scope";
+import { useScope, useUnit } from "../api/scope";
 import { type ToastSeverity, useToast } from "../components/toast";
 import { type FeedItem, type Known, type Mark, type Severity, interpret } from "./activity";
 
@@ -41,6 +41,7 @@ export const BLIND_PATHS = new Set(["/tally"]);
 
 export function LiveActivityProvider({ children }: { children: ReactNode }) {
   const { bay } = useScope();
+  const unit = useUnit();
   const bayId = bay?.id;
   const toast = useToast();
   const navigate = useNavigate();
@@ -64,7 +65,7 @@ export function LiveActivityProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     setFeed({ items: [], marks: [] }); // a different bay starts a different story
     return onLive((m) => {
-      const r = interpret(m, known.current, bayId);
+      const r = interpret(m, known.current, bayId, unit);
       if (!r.items.length && !r.marks.length) return;
       setFeed((p) => ({
         items: [...r.items, ...p.items].slice(0, 80),
@@ -87,7 +88,7 @@ export function LiveActivityProvider({ children }: { children: ReactNode }) {
         });
       }
     });
-  }, [bayId, toast, navigate]);
+  }, [bayId, unit, toast, navigate]);
 
   return <LiveFeedContext.Provider value={feed}>{children}</LiveFeedContext.Provider>;
 }

@@ -129,3 +129,25 @@ describe("manifest exception alerts", () => {
     expect(attention({ ...base })).toEqual([]);
   });
 });
+
+describe("the activity feed in the bay's unit (ADR 0002)", () => {
+  const packets = { one: "packet", many: "packets" };
+
+  it("says packets, not crates, for a packet bay's live count", () => {
+    const known = new Map<string, Known>([["s1", { plate: "ABC 1234", ai_count: 10 }]]);
+    const r = interpret(msg("ivaas.session.updated", { id: "s1", bay_id: bay.id, plate: "ABC 1234", ai_count: 19 }), known, bay.id, packets);
+    expect(r.items.map((i) => i.title)).toEqual(["+9 packets counted"]);
+  });
+
+  it("agrees the word with the number", () => {
+    const known = new Map<string, Known>([["s1", { plate: null, ai_count: 0 }]]);
+    const r = interpret(msg("ivaas.session.updated", { id: "s1", bay_id: bay.id, plate: null, ai_count: 1 }), known, bay.id, packets);
+    expect(r.items.map((i) => i.title)).toEqual(["+1 packet counted"]);
+  });
+
+  it("still says crates when no unit is given", () => {
+    const known = new Map<string, Known>([["s1", { plate: null, ai_count: 0 }]]);
+    const r = interpret(msg("ivaas.session.updated", { id: "s1", bay_id: bay.id, plate: null, ai_count: 2 }), known, bay.id);
+    expect(r.items.map((i) => i.title)).toEqual(["+2 crates counted"]);
+  });
+});

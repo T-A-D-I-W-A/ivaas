@@ -24,7 +24,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../api/client";
 import { useMediaServerUp } from "../api/media";
-import { useScope } from "../api/scope";
+import { useScope, useUnit } from "../api/scope";
 import type { Camera, CameraRole, Session } from "../api/types";
 import { LIVE_CHIP, Reticle, StreamView, isStreaming } from "../components/command/feed";
 import { EmptyState, roleLabel, time } from "../components/ui";
@@ -119,6 +119,7 @@ function Tile({
     dragging: boolean;
   };
 }) {
+  const unit = useUnit();
   const streaming = isStreaming(camera, mediaUp);
   const chip = streaming ? LIVE_CHIP.online : camera.status === "degraded" ? LIVE_CHIP.degraded : LIVE_CHIP.offline;
   const flagged = alert && !alert.ack;
@@ -158,7 +159,7 @@ function Tile({
       {load && COUNTING.includes(camera.role) && !compact && (
         <div className="pointer-events-none absolute left-2 top-2 z-[3] flex items-center gap-1.5 rounded-md bg-black/60 px-2 py-1 text-[11px] font-semibold text-white backdrop-blur">
           <span className="dot h-1.5 w-1.5 animate-pulse bg-accent" />
-          <AnimatedNumber value={load.ai_count} className="num" /> crates
+          <AnimatedNumber value={load.ai_count} className="num" /> {unit.many}
           {load.plate && <span className="num text-white/70">· {load.plate}</span>}
         </div>
       )}
@@ -209,6 +210,7 @@ function Focused({
   load: Session | undefined;
   onClose: () => void;
 }) {
+  const unit = useUnit();
   const streaming = isStreaming(camera, mediaUp);
   const chip = streaming ? LIVE_CHIP.online : camera.status === "degraded" ? LIVE_CHIP.degraded : LIVE_CHIP.offline;
   // "last frame 3 min ago" has to keep moving while it is on screen
@@ -292,7 +294,7 @@ function Focused({
             <div className="mt-1 flex items-baseline gap-2">
               <AnimatedNumber value={load.ai_count} className="num text-2xl font-bold text-ink" />
               <span className="text-xs text-muted">
-                crates · {load.plate ?? "plate not read"} · since {time(load.opened_at)}
+                {unit.many} · {load.plate ?? "plate not read"} · since {time(load.opened_at)}
               </span>
             </div>
           ) : (
@@ -341,6 +343,7 @@ export default function LiveView() {
   const [said, setSaid] = useState("");
 
   const bayId = useScope().bay?.id;
+  const unit = useUnit();
   const cameras = useQuery({
     queryKey: ["cameras", bayId],
     queryFn: () => api.cameras(bayId!),
@@ -389,7 +392,7 @@ export default function LiveView() {
               <>
                 {" · "}
                 <span className="text-ink">
-                  load at the bay: <AnimatedNumber value={load.ai_count} className="num font-bold" /> crates
+                  load at the bay: <AnimatedNumber value={load.ai_count} className="num font-bold" /> {unit.many}
                 </span>
               </>
             )}

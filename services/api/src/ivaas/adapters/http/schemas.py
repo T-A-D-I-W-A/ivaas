@@ -22,6 +22,7 @@ from ivaas.domain.models import (
     SessionStatus,
     Site,
 )
+from ivaas.domain.product_type import ProductType
 from ivaas.domain.rbac import TENANT_ROLES, Role, RoleBinding
 from ivaas.domain.security import (
     BadgeEvent,
@@ -157,10 +158,23 @@ class BayOut(BaseModel):
     name: str
     height_m: float
     width_m: float
+    #: what this bay counts (ADR 0002). Crates until a product type is assigned.
+    product_type: str = "Crates"
+    unit_singular: str = "crate"
+    unit_plural: str = "crates"
 
     @classmethod
-    def of(cls, bay: Bay) -> BayOut:
-        return cls(**bay.__dict__)
+    def of(cls, bay: Bay, product: ProductType | None = None) -> BayOut:
+        extra = (
+            {
+                "product_type": product.name,
+                "unit_singular": product.unit_singular,
+                "unit_plural": product.unit_plural,
+            }
+            if product
+            else {}
+        )
+        return cls(**bay.__dict__, **extra)
 
 
 class SiteOut(BaseModel):
@@ -514,6 +528,10 @@ class OverviewOut(BaseModel):
     accuracy: TrendOut
     daily: list[DayPointOut]
     insights: list[InsightOut]
+    unit_singular: str = "crate"
+    unit_plural: str = "crates"
+    #: the bays in scope count different things, so the totals add unlike units
+    mixed_units: bool = False
 
     @staticmethod
     def of(o: Overview) -> OverviewOut:
@@ -548,6 +566,9 @@ class OverviewOut(BaseModel):
                 )
                 for i in o.insights
             ],
+            unit_singular=o.unit_singular,
+            unit_plural=o.unit_plural,
+            mixed_units=o.mixed_units,
         )
 
 

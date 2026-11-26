@@ -13,7 +13,8 @@ import {
 import { Link } from "react-router-dom";
 import { MEDIA_BASE, useMediaServerUp } from "../api/media";
 import { api } from "../api/client";
-import { useScope } from "../api/scope";
+import { useScope, useUnit } from "../api/scope";
+import { cap } from "../api/unit";
 import type { Camera as Cam, Direction } from "../api/types";
 import { type Me, can } from "../auth/session";
 import { ThroughputChart } from "../components/charts";
@@ -36,6 +37,7 @@ function LiveBay({
   plate: string | null;
   direction: string | null;
 }) {
+  const unit = useUnit();
   const live = camera?.status === "online";
   return (
     <div className="video-well aspect-video w-full">
@@ -87,11 +89,11 @@ function LiveBay({
               <div
                 role="status"
                 aria-live="polite"
-                aria-label={`Crates counted: ${count}`}
+                aria-label={`${cap(unit.many)} counted: ${count}`}
                 className="rounded-xl bg-black/55 px-4 py-2.5 backdrop-blur"
               >
                 <div className="text-[10px] font-bold uppercase tracking-[0.14em] text-white/60">
-                  Crates counted {direction ? `· ${direction}` : ""}
+                  {cap(unit.many)} counted {direction ? `· ${direction}` : ""}
                 </div>
                 <AnimatePresence mode="popLayout" initial={false}>
                   <motion.div
@@ -149,6 +151,7 @@ export default function Dashboard({ me }: { me: Me | undefined }) {
   const canOperate = can(me, "session.operate");
 
   const { bay } = useScope();
+  const unit = useUnit();
   const overview = useQuery({
     queryKey: ["overview", bay?.id],
     queryFn: () => api.overview(14, bay?.id),
@@ -202,7 +205,7 @@ export default function Dashboard({ me }: { me: Me | undefined }) {
             </span>
           </div>
           <p className="mt-1 text-sm text-muted">
-            {bay ? bay.name : "Loading bay"} · crate counting, plate matching and reconciliation
+            {bay ? bay.name : "Loading bay"} · {unit.one} counting, plate matching and reconciliation
             {o && ` · last ${o.days} days`}
           </p>
         </div>
@@ -220,7 +223,7 @@ export default function Dashboard({ me }: { me: Me | undefined }) {
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <KpiCard
           index={0}
-          label="Crates today"
+          label={`${cap(unit.many)} today`}
           loading={!o}
           value={(o?.crates_today ?? 0).toLocaleString()}
           amount={o?.crates_today}
@@ -388,12 +391,12 @@ export default function Dashboard({ me }: { me: Me | undefined }) {
             <div>
               <h2 className="text-sm font-bold text-ink">Throughput and accuracy</h2>
               <p className="text-xs text-muted">
-                Crates counted per day, with verified accuracy against the 95% target
+                {cap(unit.many)} counted per day, with verified accuracy against the 95% target
               </p>
             </div>
             <div className="hidden items-center gap-3 text-xs text-muted sm:flex">
               <span className="flex items-center gap-1.5">
-                <span className="h-2 w-2 rounded-sm bg-brand" /> Crates
+                <span className="h-2 w-2 rounded-sm bg-brand" /> {cap(unit.many)}
               </span>
               <span className="flex items-center gap-1.5">
                 <span className="h-2 w-2 rounded-full bg-accent" /> Accuracy
@@ -402,7 +405,7 @@ export default function Dashboard({ me }: { me: Me | undefined }) {
           </div>
           <div className="px-2 py-4">
             {o?.daily.length ? (
-              <ThroughputChart daily={o.daily} />
+              <ThroughputChart daily={o.daily} unit={unit} />
             ) : (
               <EmptyState title="No activity yet" body="The chart fills as trucks are counted." />
             )}
@@ -429,7 +432,7 @@ export default function Dashboard({ me }: { me: Me | undefined }) {
                   <div className="min-w-0">
                     <div className="flex items-center gap-2 text-sm">
                       <span className="num font-semibold">{row.ai_count.toLocaleString()}</span>
-                      <span className="text-muted">crates</span>
+                      <span className="text-muted">{unit.many}</span>
                       <span className="capitalize text-faint">· {row.direction}</span>
                     </div>
                     <div className="mt-1">

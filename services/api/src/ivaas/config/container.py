@@ -432,7 +432,9 @@ class Container:
         return RemoveCamera(self.cameras, self.gateway, self.events)
 
     async def overview(self, days: int = 14, bay_id: UUID | None = None) -> Overview:
-        use_case = OperationsOverview(self.sessions, self.cameras, self.bays, self.clock)
+        use_case = OperationsOverview(
+            self.sessions, self.cameras, self.bays, self.clock, self.product_types
+        )
         return await use_case(days, bay_id=bay_id)
 
     @property

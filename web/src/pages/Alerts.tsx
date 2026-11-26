@@ -12,7 +12,7 @@ import { BellRing, Check, CheckCheck, ChevronDown } from "lucide-react";
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../api/client";
-import { useScope } from "../api/scope";
+import { useScope, useUnit } from "../api/scope";
 import type { Acknowledgement } from "../api/types";
 import { type Me, can } from "../auth/session";
 import { useToast } from "../components/toast";
@@ -136,6 +136,7 @@ export default function Alerts({ me }: { me: Me | undefined }) {
   const qc = useQueryClient();
   const toast = useToast();
   const { bay } = useScope();
+  const unit = useUnit();
   const alerts = useAlerts();
   const live = useLiveFeed();
   const sessions = useQuery({
@@ -176,7 +177,7 @@ export default function Alerts({ me }: { me: Me | undefined }) {
   const matches = (a: Alert) => filter === "all" || a.severity === filter;
   const active = alerts.active.filter(matches);
   const acked = alerts.acknowledged.filter(matches);
-  const activity = mergeActivity(live.items, history(sessions.data), 30);
+  const activity = mergeActivity(live.items, history(sessions.data, 20, unit), 30);
 
   return (
     <>
