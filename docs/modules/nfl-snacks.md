@@ -3,9 +3,9 @@
 | Item | Detail |
 | --- | --- |
 | Document date | 9 November 2026 |
-| Status | **Draft for design review.** Not built. Camera points as specified in June 2026; the site has not yet been surveyed. |
+| Status | **Scope and architecture drafted (§12 to §16, 26 November 2026).** Nothing is built. Camera points as specified in June 2026; the site has not yet been surveyed. |
 | Client / platform | NFL Snacks & Treats / Cassava (IVaaS, Video Analytics as a Service) |
-| Branch | `feature/nfl-snacks-counting-module` |
+| Branch | `feature/nfl-product-type` first, then `feature/nfl-product-counting` (§15). The old remote `feature/nfl-snacks-counting-module` is behind `main` and is not reused. |
 | Related | [ADR 0002: product type, not crate](../adr/0002-product-type-generalisation.md); `docs/IVaaS_Use_Cases.docx` (UC-01 to UC-23, Bakers Inn) |
 
 Anything this document does not know is marked **TBC** and listed in §9. No figure here
@@ -211,3 +211,178 @@ UC-25 to UC-27 and UC-29 are detailed once the site visit answers §9.
 | 5. Pilot on one point | Counts reconciled against the reference on one camera (likely C4) | Phases 3 and 4; Q2 |
 | 6. Accuracy run | Accuracy over the agreed period | Q7 |
 | 7. Rollout | All four points live | Phase 6 accepted |
+
+## 12. Scope for the production-environment build
+
+§1 to §11 describe what NFL needs. This section fixes what we build, and in what order.
+
+**In scope**
+- NFL as a tenant with its own **product type** (unit label, detector, counter), per ADR 0002.
+- Counting at the four points C1 to C4, using the counters that already exist, plus one new
+  counter only if footage shows it is needed.
+- A **production run** as the unit that gets reconciled (§13.3).
+- Reconciling the AI count against NFL's reference count, with corrections and approvals that never rewrite the AI count.
+- NFL's reports, accuracy export and alerts, in NFL's units.
+
+**Out of scope for this build**
+- Plate reading (expected to be off, Q9), crate control and driver balances.
+- Quality inspection, defect detection and weight estimation.
+- Direct PLC or MES integration. NFL's reference count comes in by tally sheet or import first (§13.4).
+- Weighbridge integration, which is a separate platform item.
+
+**What can start before the site visit, and what cannot**
+
+| Work | Can start now? | Why |
+| --- | --- | --- |
+| Product type and neutral `units` (ADR 0002) | **Yes** | It does not depend on what NFL's product looks like. Bakers Inn behaviour is pinned by a test first |
+| Production-run lifecycle | Partly | Needs Q3 to finalise, but the data model can be built with a default |
+| Conveyor counter | No | Needs belt footage and speeds (Q4) |
+| Detector training | No | Needs labelled NFL footage |
+| Reference-count import | Partly | Tally sheets exist; the format of NFL's records is Q2 |
+| Accuracy figure | No | Needs a reference and an agreed target (Q2, Q7) |
+
+## 13. Architecture
+
+### 13.1 Flow
+
+```
+ C1..C4 Hikvision 4MP ──RTSP──▶ MediaMTX ──▶ Edge node (on NFL's site, TBC Q6)
+ (top-down)                                   detect (NFL model) → track → count
+                                              by the point's counter strategy
+                                                    │ units crossing, with time + camera
+                                                    ▼
+                                          Core API (tenant = NFL)
+                              product type ─ production run ─ reconciliation
+                                                    │
+                       Postgres (RLS) · NATS · MinIO evidence · reports · alerts
+                                                    ▲
+                    reference count: tally sheet (CSV/Excel) → later ERP/webhook
+```
+
+The pipeline stages and their ports are unchanged. NFL changes **configuration, a model
+and a unit label**, which is what ADR 0002 decided.
+
+### 13.2 Product type and counting point
+
+ADR 0002 defines the product type. The design fills in the shape:
+
+| Concept | Design |
+| --- | --- |
+| `ProductType` | `tenant_id`, `name`, `unit_singular`, `unit_plural`, `counter` (`line`, `stack`, `settle`, `presence`), `model_ref` (a registered ONNX model), `max_units_per_crossing`. Forced RLS and the `tenant_isolation` policy |
+| Bay as counting point | A bay gets a nullable `product_type_id`. Null means the tenant default, which for Bakers Inn is "crate" |
+| Counter selection | `services/pipeline/.../__main__.py` reads `counter` from the node's configuration, which the API fills from the point's product type, instead of the implicit `"count"` key |
+| Ingest | The payload field `crates` becomes `units`. `crates` stays as a deprecated alias until every edge node is updated, because nodes in the field post the old shape |
+| Reports | A report takes its label from the product type. Totals are **per product type**; a report never adds units it cannot add up |
+| Billing | Meters named for crates are renamed neutrally, and a plan states what it measures |
+
+A cap per crossing is kept (today 40), configurable per product type, so a detector fault
+cannot post an absurd count.
+
+### 13.3 Production run, not truck load
+
+At Bakers Inn a session is one truck load. At NFL it is a **production run** on one point:
+a shift, batch or order. The lifecycle (open, closed, reconciled, disputed, approved) is
+reused; only what opens and closes it differs.
+
+- A run is opened by a person (a button), by a schedule (shift times), or on first count
+  after idle. Which one is Q3.
+- `SessionDirection` is `loading` or `offloading` today. A production run has neither.
+  The design adds a third value, `produced`, rather than abusing `loading`. The migration
+  is one statement per `op.execute`, and the new value is covered by the contract test.
+- A run holds the count per point and the evidence clip per disputed count (UC-13).
+- A run with no plate and no truck is not "unidentified". The identification states in
+  §2a'' do not apply, and the portal must not show them for NFL.
+
+### 13.4 The reference count
+
+| Phase | How it gets in | Notes |
+| --- | --- | --- |
+| First | Tally sheet: a person fills the workbook, uploads CSV or Excel | Already built (`application/tally.py`, `TallySheets.tsx`). The template is relabelled to NFL's units |
+| Next | An import of NFL's production records, in the format of Q2 | New adapter behind the tally port |
+| Later | Webhook or ERP push | UC-12; Q10 |
+
+Whatever the source, the rule holds: the reference and the AI count are both stored, the
+difference is shown, and an approval records that a person accepted it. It does not
+change either count.
+
+### 13.5 Counters per point
+
+The §5 table stands. Decisions to make once footage exists:
+
+| Question | If yes | If no |
+| --- | --- | --- |
+| Do items on the belt touch or overlap (Q4)? | Add a **rate-aware conveyor counter** behind the `CrossingCounter` port: track with motion prediction, count on line crossing, and report a confidence that falls when tracks merge | Use `LineCrossingCounter` as it is |
+| Does the belt move faster than the tracker's frame stride keeps up with? | Raise the frame rate for that camera and re-tune the tracker; measure drop in count against a slowed clip | Keep the stride |
+| Are C1 and C4 watching the same flow? | Use `fusion.py` to remove double counts | Count separately |
+
+Nothing is assumed: each answer comes from NFL footage and a measured comparison with a
+manual count of the same clip.
+
+### 13.6 Detector
+
+- Trained through `ml/` (`dataset` → `train` → `export`), registered as a model version,
+  and rolled out by the edge node's model-swap, with rollback.
+- RT-DETR is the starting point. RF-DETR was tried for crates and was worse on that data
+  (`ml/README.md`), so the choice is measured again on NFL footage, not carried over.
+- Training and held-out sets are split by whole clip and by day.
+- **Footage is NFL's.** Written permission is needed before it is used to train anything
+  that serves another tenant. A model trained on NFL footage is registered to NFL's tenant.
+
+### 13.7 Isolation, security and audit
+
+- NFL is a pooled tenant (ADR 0001). A silo is an option if NFL requires its own
+  installation (`docs/SILO.md`); that is a deployment choice, not a code change.
+- Every new table with `tenant_id` has forced RLS, or `tests/test_rls.py` fails.
+- Changing a product type, a counter or a run's count is audited with the user.
+- Nothing is reported as zero where it was not measured: a point with no camera online
+  shows "not measured".
+
+### 13.8 Hosting
+
+An edge node with a GPU is needed on NFL's site, or on a network that reaches the four
+cameras. Where uploaded footage is analysed (ADR 0003 lets that use the cluster GPU), NFL's
+agreement on where their footage goes comes first. The hosting specification is a
+platform item (see `docs/TICKETS.md` T-09) and is not duplicated here.
+
+## 14. Work breakdown
+
+Each slice is a pull request cut from `main` that leaves it green (`make test`).
+
+| Slice | Output | Verified by | Depends on |
+| --- | --- | --- | --- |
+| N0 | A test that pins how Bakers Inn reads today (labels, reports, ingest shape) | The test fails if anything renames | Nothing |
+| N1 | `ProductType` and bay link; `units` in the domain; `crates` alias in ingest; reports take the label; one migration with RLS | N0 still passes; `test_rls.py`; a contract test posts the old payload | N0 |
+| N2 | Counter chosen from the product type; node config carries it | Pipeline tests with each counter; golden test unchanged for Bakers Inn | N1 |
+| N3 | Production runs: `produced` direction, open and close by person or schedule | Session tests; portal shows no truck language for a run | N1; Q3 |
+| N4 | Tally template and import in NFL's units | Existing tally tests, extended | N1; Q2 |
+| N5 | Footage capture and labelling for C1 to C4 | A labelled, split dataset with counts per class | Cameras; Q1, Q5 |
+| N6 | NFL detector trained, exported, registered, rolled out | Held-out AP, with the sample size; the same footage counted by hand | N5 |
+| N7 | Conveyor counter, if §13.5 says so | Synthetic belt tests first; then error against a manual count of real clips | N5; Q4 |
+| N8 | Pilot on one point (likely C4), reconciled against the reference | An accuracy report that says "not measured" until there is enough data | N2, N3, N4, N6 |
+| N9 | Accuracy run over the agreed period; remaining points | The target agreed in Q7 | N8 |
+
+N0 and N1 are the only slices that do not wait for NFL, and they are the ones that change
+shared code. They go first, as their own branch.
+
+## 15. Branching
+
+| Branch | Cut from | Contains |
+| --- | --- | --- |
+| `feature/nfl-product-type` | `main` | N0 to N2: the refactor, safe for Bakers Inn |
+| `feature/nfl-production-runs` | `main` after the above merges | N3, N4 |
+| `feature/nfl-detector` | `main` | N5, N6 (mostly `ml/` and model registration) |
+| `feature/nfl-conveyor-counter` | `main` | N7, only if needed |
+
+The migration for N1 is `0030`; the face work takes `0031`
+([driver-face-id.md](driver-face-id.md) §13). Whichever merges second rebases.
+
+## 16. Risks added by the build
+
+| Risk | Effect | Mitigation |
+| --- | --- | --- |
+| The rename breaks a Bakers Inn screen or report | A customer in production sees wrong wording or totals | N0's pinning test lands first; `crates` stays as an alias |
+| Old edge nodes post `crates` after the rename | Counts rejected or lost | The alias, and a contract test that posts the old shape |
+| A production run is shown with truck wording | Confusing, and untrue | A test on the run's screens |
+| Units mixed in one total | A figure that adds packets to cartons | Totals per product type, tested |
+| The counter works on a clean clip and fails in production | A figure we cannot defend | Held-out clips, error against a manual count, and "not measured" until there is data |
+| NFL footage is used beyond NFL | A breach of confidence | Model registered to the tenant; written permission before wider use |
