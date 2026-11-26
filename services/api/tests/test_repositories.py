@@ -1226,3 +1226,96 @@ async def test_recent_alerts_are_newest_first(outbox):
     for i in range(3):
         await outbox.queue(alert(key=f"k{i}", at=T0 + timedelta(minutes=i)))
     assert [e.dedupe_key for e in await outbox.recent(2)] == ["k2", "k1"]
+
+
+# --- product types (ADR 0002) ------------------------------------------------------------
+@pytest_asyncio.fixture
+async def product_types(request):
+    from ivaas.adapters.persistence.product_types_postgres import (
+        InMemoryProductTypeStore,
+        PostgresProductTypeStore,
+    )
+
+    if request.param == "memory":
+        yield InMemoryProductTypeStore()
+        return
+
+    from sqlalchemy import text
+
+    from ivaas.adapters.persistence.postgres import build_postgres_repositories
+
+    postgres_url = request.getfixturevalue("postgres_url")
+    _s, _b, _c, _se, dispose, sm = await build_postgres_repositories(
+        postgres_url, seed=(SITE, BAY, []), box=SecretBox([SecretBox.generate_key()])
+    )
+    async with sm.begin() as db:
+        await db.execute(text("DELETE FROM bay_product_types"))
+        await db.execute(text("DELETE FROM product_types"))
+    yield PostgresProductTypeStore(sm)
+    await dispose()
+
+
+both_product_types = pytest.mark.parametrize(
+    "product_types", ["memory", pytest.param("postgres", marks=pytest.mark.postgres)], indirect=True
+)
+
+
+@both_product_types
+async def test_a_product_type_round_trips_and_save_is_an_upsert(product_types):
+    from ivaas.domain.product_type import CounterStrategy, ProductType
+
+    p = ProductType("Snack packets", "packet", "packets", CounterStrategy.LINE, "m-1", 12)
+    await product_types.save(p)
+    got = await product_types.get(p.id)
+    assert got == p and got.counter is CounterStrategy.LINE and got.max_units_per_crossing == 12
+
+    p.unit_plural, p.model_ref = "packs", None
+    await product_types.save(p)
+    assert [x.unit_plural for x in await product_types.list()] == ["packs"]
+    assert (await product_types.get(p.id)).model_ref is None
+    assert await product_types.get(uuid4()) is None
+
+
+@both_product_types
+async def test_a_bay_is_assigned_reassigned_and_returned_to_the_default(product_types):
+    from ivaas.domain.product_type import ProductType
+
+    a, b = ProductType("Packets", "packet", "packets"), ProductType("Cartons", "carton", "cartons")
+    await product_types.save(a)
+    await product_types.save(b)
+    assert await product_types.assigned(BAY.id) is None
+
+    await product_types.assign(BAY.id, a.id)
+    assert await product_types.assigned(BAY.id) == a.id
+    await product_types.assign(BAY.id, b.id)  # an upsert, not a second row
+    assert await product_types.assignments() == {BAY.id: b.id}
+
+    await product_types.assign(BAY.id, None)
+    assert await product_types.assigned(BAY.id) is None and await product_types.assignments() == {}
+
+
+@both_product_types
+async def test_deleting_a_type_lists_in_name_order_and_frees_its_bays(product_types):
+    from ivaas.domain.product_type import ProductType
+
+    zed, ant = ProductType("Zed", "zed", "zeds"), ProductType("Ant", "ant", "ants")
+    await product_types.save(zed)
+    await product_types.save(ant)
+    assert [p.name for p in await product_types.list()] == ["Ant", "Zed"]
+    await product_types.assign(BAY.id, zed.id)
+    await product_types.delete(zed.id)
+    assert [p.name for p in await product_types.list()] == ["Ant"]
+    assert await product_types.assigned(BAY.id) is None
+
+
+@pytest.mark.parametrize(
+    "product_types", [pytest.param("postgres", marks=pytest.mark.postgres)], indirect=True
+)
+async def test_product_types_belong_to_one_tenant(product_types):
+    """Row-level security does this; the in-memory store is wrapped per tenant instead."""
+    from ivaas.domain.product_type import ProductType
+    from ivaas.domain.tenancy import ISOLATION_TEST_ID
+
+    await product_types.save(ProductType("Mine", "packet", "packets"))
+    with tenant_context(ISOLATION_TEST_ID):
+        assert await product_types.list() == []
