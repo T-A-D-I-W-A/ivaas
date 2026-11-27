@@ -429,5 +429,35 @@ counted as it was when it opened, so moving a line to another product cannot rel
 - Scheduled runs (a shift opens and closes itself). A run opens by a person, or on the first
   count when auto-open is on; closing is always a person.
 - A detector picker on the product form (the API accepts a registered model version).
+- Footage (§18) counts with the configured detector; a product's own
+  `model_ref` is not yet what an uploaded video is analysed with.
 - Not measured on NFL footage: the `line`, `settle` and `presence` counters have unit tests
   and nothing else until there is footage.
+
+## 18. Footage: upload a recording instead of streaming (built)
+
+For a demo, and for the months before the customer's own footage exists to train on, a
+line can be shown a recorded video. **Footage** (`/production/footage`) takes an upload for
+a line, counts it as that line's product, and writes a report in its unit with the frames
+it counted on. It is the same upload and worker the crate side uses (`POST /api/v1/analysis`);
+a bay with a product is analysed as that product, a bay without one as crates, exactly as
+before.
+
+| Layer | What is there | State |
+| --- | --- |
+| Object detection | RT-DETR / YOLO ONNX on the worker, or the cluster GPU through `HttpDetector` (ADR 0003) | Built. The only trained model is the **crate stack** model: it does not recognise a snack. A snack detector needs the customer's footage |
+| Tracking | `IouTracker`, then a line-crossing counter (`analyse_units.py`) | Built, unit-tested on a synthetic belt. Not measured on real footage |
+
+How a clip is counted: each tracked item is counted **once** as it crosses a line through
+the middle of the picture, square to the belt direction the uploader chose (left to right,
+or top to bottom). The line and every detector label being "the product" are assumptions of
+the demo, and the report says so. A frame the detector or model cannot answer fails the
+job; it never reads as an empty frame, because that would lower the count.
+
+What is stored: migration `0032` adds one nullable `options` column to `analysis_jobs`
+(product, belt direction), so a report still says "412 packets" and which way the belt ran. The job's `total_crates` field predates product types and carries the
+count of whatever the unit is; the API also returns the unit.
+
+**Not done:** nothing here has been run on NFL footage or against a person's count of it.
+Reconcile an upload's number against a manual count of the same video before quoting it. A trained
+detector is the route to a number the customer can rely on.

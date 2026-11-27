@@ -13,6 +13,8 @@ const KIND: Record<TimelineEvent["kind"], string> = {
   stack_counted: "bg-accent",
   plate_read: "bg-warn",
   load_ended: "bg-faint",
+  unit_counted: "bg-accent",
+  run_ended: "bg-faint",
 };
 
 export default function AnalysisReport() {

@@ -88,6 +88,8 @@ class Settings(BaseSettings):
     smtp_from: str = ""
     smtp_starttls: Literal["off", "opportunistic", "required"] = "opportunistic"
     smtp_timeout_s: float = 15.0
+    #: frames a second the trained detector sees on an uploaded production video
+    unit_sample_fps: float = 8.0
     # Analysis assistant. Any OpenAI-compatible server; empty = assistant disabled.
     llm_url: str = ""
     llm_model: str = "qwen3:8b"  # Apache-2.0 open weights, reliable tool calling

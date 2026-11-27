@@ -24,7 +24,17 @@ export function fmtSeconds(s: number | null): string {
 
 const GB = 1024 * 1024 * 1024;
 
-function UploadCard({ bayId, maxMb }: { bayId: string; maxMb: number }) {
+export function UploadCard({
+  bayId,
+  maxMb,
+  opts,
+  onDone,
+}: {
+  bayId: string;
+  maxMb: number;
+  opts?: { flow?: "horizontal" | "vertical" };
+  onDone?: (job: AnalysisJob) => void;
+}) {
   const qc = useQueryClient();
   const input = useRef<HTMLInputElement>(null);
   const [file, setFile] = useState<File | null>(null);
@@ -35,8 +45,9 @@ function UploadCard({ bayId, maxMb }: { bayId: string; maxMb: number }) {
   const maxLabel = maxMb >= 1024 ? `${Math.round(maxMb / 1024)} GB` : `${maxMb} MB`;
 
   const upload = useMutation({
-    mutationFn: (f: File) => api.uploadVideo(bayId, f, setSent),
-    onSuccess: () => {
+    mutationFn: (f: File) => api.uploadVideo(bayId, f, setSent, opts),
+    onSuccess: (job) => {
+      onDone?.(job);
       setFile(null);
       setSent(0);
       qc.invalidateQueries({ queryKey: ["analyses"] });
@@ -145,6 +156,8 @@ export default function Analysis({ me }: { me: Me | undefined }) {
       q.state.data?.some((j) => j.status === "queued" || j.status === "running") ? 2000 : 15000,
   });
   const bayId = bay?.id;
+  // footage of a line that makes a product has its own page and reports
+  const crateJobs = jobs.data?.filter((j) => j.product_name === null);
 
   return (
     <>
@@ -171,7 +184,7 @@ export default function Analysis({ me }: { me: Me | undefined }) {
             <table className="w-full">
               <SkeletonRows rows={4} cols={5} />
             </table>
-          ) : jobs.data?.length ? (
+          ) : crateJobs?.length ? (
             <table className="w-full">
               <thead>
                 <tr className="border-b border-line">
@@ -183,7 +196,7 @@ export default function Analysis({ me }: { me: Me | undefined }) {
                 </tr>
               </thead>
               <tbody>
-                {jobs.data.map((j, i) => (
+                {crateJobs.map((j, i) => (
                   <MotionRow key={j.id} index={i} className="border-b border-line last:border-0">
                     <td className="td">
                       <Link to={`/analysis/${j.id}`} className="font-semibold text-ink hover:underline">

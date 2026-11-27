@@ -58,6 +58,7 @@ import ConsoleFleet from "./pages/ConsoleFleet";
 import ConsoleRevenue from "./pages/ConsoleRevenue";
 import SupportConsole from "./pages/SupportConsole";
 import ProductionAccuracy from "./pages/production/ProductionAccuracy";
+import ProductionFootage, { FootageReport } from "./pages/production/ProductionFootage";
 import ProductionOverview from "./pages/production/ProductionOverview";
 import ProductionReconcile from "./pages/production/ProductionReconcile";
 import ProductionRuns from "./pages/production/ProductionRuns";
@@ -182,6 +183,8 @@ export default function App() {
           <Route path="/sso" element={<SingleSignOn />} />
           <Route path="/production" element={<ProductionOverview me={me.data} />} />
           <Route path="/production/runs" element={<ProductionRuns me={me.data} />} />
+          <Route path="/production/footage" element={<ProductionFootage me={me.data} />} />
+          <Route path="/production/footage/:id" element={<FootageReport />} />
           <Route path="/production/reconcile" element={<ProductionReconcile me={me.data} />} />
           <Route path="/production/accuracy" element={<ProductionAccuracy />} />
           <Route path="/production/setup" element={<ProductionSetup me={me.data} />} />

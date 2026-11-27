@@ -1112,7 +1112,11 @@ async def build_container(settings: Settings) -> Container:
         jobs=jobs,
         signer=ObjectLinkSigner(settings.object_link_secret),
         objects=objects,
-        analyser=PipelineVideoAnalyser(analysis_detector(settings), settings.layers_model),
+        analyser=PipelineVideoAnalyser(
+            analysis_detector(settings),
+            settings.layers_model,
+            unit_sample_fps=settings.unit_sample_fps,
+        ),
         webhooks=webhooks,
         webhook_sender=webhook_sender,
         alert_emails=alert_emails,

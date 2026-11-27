@@ -47,6 +47,7 @@ def _load(raw: bytes) -> AnalysisJob:
         loads=[DetectedLoad(**ld) for ld in d.get("loads", [])],
         timeline=[TimelineEvent(**e) for e in d.get("timeline", [])],
         summary=d.get("summary"),
+        options=d.get("options") or {},
         # jobs saved before tenancy were all Bakers Inn's, the only tenant there was
         tenant_id=UUID(d["tenant_id"]) if d.get("tenant_id") else BAKERS_INN_ID,
     )

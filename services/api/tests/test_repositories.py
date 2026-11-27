@@ -211,6 +211,25 @@ def job(**over):
 
 
 @both
+async def test_job_keeps_what_it_was_asked_to_count(backend):
+    """The product and belt direction survive a save, on both backends: a
+    report must still say 412 packets after the worker has finished with it."""
+    _, _, _, jobs = backend
+    opts = {
+        "product": {"name": "Snack packets", "unit_singular": "packet", "unit_plural": "packets"},
+        "flow": "vertical",
+    }
+    j = job(options=opts)
+    await jobs.save(j)
+    got = await jobs.get(j.id)
+    assert got.options == opts and got.unit_plural == "packets"
+    crate = job()
+    await jobs.save(crate)
+    again = await jobs.get(crate.id)
+    assert again.options == {} and again.product is None and again.unit_plural == "crates"
+
+
+@both
 async def test_job_round_trip_with_loads_and_timeline(backend):
     _, _, _, jobs = backend
     j = job()

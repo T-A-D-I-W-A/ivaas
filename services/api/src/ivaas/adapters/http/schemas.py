@@ -765,6 +765,11 @@ class AnalysisJobOut(BaseModel):
     finished_at: datetime | None
     duration_s: float | None
     total_crates: int
+    #: what total_crates counts: crates unless the job was for another product
+    product_name: str | None = None
+    unit_singular: str = "crate"
+    unit_plural: str = "crates"
+    flow: str | None = None
     loads: list[LoadOut]
     timeline: list[TimelineEventOut]
     summary: str | None

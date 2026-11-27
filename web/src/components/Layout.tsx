@@ -116,6 +116,7 @@ const NAV: { group: string; only?: "crates" | "production"; items: Entry[] }[] =
     items: [
       { to: "/production", label: "Overview", icon: Factory },
       { to: "/production/runs", label: "Runs", icon: Layers },
+      { to: "/production/footage", label: "Footage", icon: FileVideo },
       { to: "/production/reconcile", label: "Reference counts", icon: ListChecks },
       { to: "/production/accuracy", label: "Accuracy", icon: Gauge },
       { to: "/production/setup", label: "Lines & products", icon: PackageCheck, needs: "topology.read" },

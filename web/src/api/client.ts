@@ -475,11 +475,18 @@ export const api = {
     }),
   analyses: () => request<AnalysisJob[]>("/api/v1/analysis"),
   analysis: (id: string) => request<AnalysisJob>(`/api/v1/analysis/${id}`),
-  uploadVideo: (bayId: string, file: File, onProgress?: (frac: number) => void) =>
+  uploadVideo: (
+    bayId: string,
+    file: File,
+    onProgress?: (frac: number) => void,
+    opts: { flow?: "horizontal" | "vertical" } = {},
+  ) =>
     new Promise<AnalysisJob>((resolve, reject) => {
       // XMLHttpRequest rather than fetch: it is the only way to get upload progress
       const xhr = new XMLHttpRequest();
-      xhr.open("POST", `/api/v1/analysis?bay_id=${bayId}`);
+      const q = new URLSearchParams({ bay_id: bayId });
+      if (opts.flow) q.set("flow", opts.flow);
+      xhr.open("POST", `/api/v1/analysis?${q}`);
       const token = getToken();
       if (token) xhr.setRequestHeader("Authorization", `Bearer ${token}`);
       xhr.upload.onprogress = (e) => e.lengthComputable && onProgress?.(e.loaded / e.total);

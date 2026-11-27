@@ -6,6 +6,7 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager, suppress
 from datetime import datetime, time, timedelta
 from decimal import Decimal
+from typing import Literal
 from uuid import UUID, uuid4
 
 from fastapi import (
@@ -1286,6 +1287,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             finished_at=job.finished_at,
             duration_s=job.duration_s,
             total_crates=job.total_crates,
+            product_name=(job.product or {}).get("name"),
+            unit_singular=job.unit_singular,
+            unit_plural=job.unit_plural,
+            flow=job.options.get("flow") if job.product else None,
             loads=[vars(ld) for ld in job.loads],
             timeline=[
                 {
@@ -1309,10 +1314,25 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def submit_video(
         bay_id: UUID,
         file: UploadFile = File(...),
+        flow: Literal["horizontal", "vertical"] = "horizontal",
         c: Container = Depends(get_container),
         principal: Principal = Depends(current_principal),
     ) -> AnalysisJobOut:
         await require_bay(c, principal, P.SESSION_OPERATE, bay_id)
+        # a bay that counts a product is analysed as that product (ADR 0002); one that
+        # was never given a type counts crates, as it always has
+        product = await product_of_line(c, bay_id)
+        options: dict = {}
+        if product is not None:
+            options = {
+                "product": {
+                    "name": product.name,
+                    "unit_singular": product.unit_singular,
+                    "unit_plural": product.unit_plural,
+                    "counter": product.counter.value,
+                },
+                "flow": flow,
+            }
         limit = c.settings.max_upload_mb * 1024 * 1024
 
         async def chunks():
@@ -1330,6 +1350,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 file.content_type or "",
                 chunks(),
                 principal.name,
+                options,
             )
         except ValueError as exc:
             raise HTTPException(415, str(exc)) from exc
@@ -1340,6 +1361,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             job.filename,
             job_id=str(job.id),
             bay_id=str(bay_id),
+            product=(job.product or {}).get("name"),
         )
         return await _job_out(c, job)
 

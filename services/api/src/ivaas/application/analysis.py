@@ -35,6 +35,8 @@ def job_payload(job: AnalysisJob) -> dict:
         "filename": job.filename,
         "loads": len(job.loads),
         "crates": job.total_crates,
+        "units": job.total_crates,
+        "unit": job.unit_plural,
         "error": job.error,
     }
 
@@ -54,6 +56,7 @@ class SubmitVideo:
         content_type: str,
         data: AsyncIterator[bytes],
         created_by: str,
+        options: dict | None = None,
     ) -> AnalysisJob:
         if await self.bays.get(bay_id) is None:
             raise NotFoundError(f"bay {bay_id} not found")
@@ -71,6 +74,7 @@ class SubmitVideo:
             created_at=self.clock.now(),
             id=job_id,
             tenant_id=require_tenant(),
+            options=options or {},
         )
         await self.jobs.save(job)
         await self.events.publish(SUBJECT_ANALYSIS, job_payload(job))

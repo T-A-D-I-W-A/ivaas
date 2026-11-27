@@ -434,7 +434,7 @@ export interface DetectedLoad {
 
 export interface TimelineEvent {
   at_s: number;
-  kind: "load_started" | "stack_counted" | "plate_read" | "load_ended";
+  kind: "load_started" | "stack_counted" | "plate_read" | "load_ended" | "unit_counted" | "run_ended";
   detail: string;
   frame_url: string | null;
 }
@@ -451,7 +451,12 @@ export interface AnalysisJob {
   started_at: string | null;
   finished_at: string | null;
   duration_s: number | null;
+  /** what the job counted; the unit is `unit_plural` (crates unless the line makes a product) */
   total_crates: number;
+  product_name: string | null;
+  unit_singular: string;
+  unit_plural: string;
+  flow: "horizontal" | "vertical" | null;
   loads: DetectedLoad[];
   timeline: TimelineEvent[];
   summary: string | null;

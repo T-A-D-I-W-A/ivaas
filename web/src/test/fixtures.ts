@@ -81,6 +81,10 @@ export const job = (over: Partial<AnalysisJob> = {}): AnalysisJob => ({
   finished_at: "2026-09-23T09:06:00Z",
   duration_s: 100,
   total_crates: 16,
+  product_name: null,
+  unit_singular: "crate",
+  unit_plural: "crates",
+  flow: null,
   loads: [{ start_s: 32, end_s: 88, stacks: 3, crates: 16, low_confidence: 0, plate: null }],
   timeline: [
     { at_s: 32, kind: "load_started", detail: "Load 1 started", frame_url: null },

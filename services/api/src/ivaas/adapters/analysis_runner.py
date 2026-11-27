@@ -47,9 +47,12 @@ class PipelineVideoAnalyser:
         detector_factory: Callable[[], object],
         layers_model: str | None,
         lpr: bool = True,
+        unit_sample_fps: float = 8.0,
     ) -> None:
         # the container decides which detector backs analysis; built on first use
         self._make_detector, self._layers_model, self._lpr = detector_factory, layers_model, lpr
+        self._unit_fps = unit_sample_fps
+        self._detector = None
         self._loaded = None
         # None until the first analysis has tried to load the reader
         self.plate_reading: bool | None = None
@@ -85,6 +88,25 @@ class PipelineVideoAnalyser:
             )
         return self._loaded
 
+    def _analyse_units(self, job: AnalysisJob, path: str, save_sync, progress_sync):
+        """A product that is not crates: count items crossing a line (ADR 0002)."""
+        from ivaas_pipeline.analyse_units import analyse_units
+
+        product = job.product or {}
+        if self._detector is None:
+            self._detector = self._make_detector()
+        detector, fps = self._detector, self._unit_fps
+        return analyse_units(
+            path,
+            detector=detector,
+            unit_singular=product.get("unit_singular", "unit"),
+            unit_plural=product.get("unit_plural", "units"),
+            flow=job.options.get("flow", "horizontal"),
+            sample_fps=fps,
+            save_frame=save_sync,
+            progress=progress_sync,
+        )
+
     async def analyse(
         self,
         job: AnalysisJob,
@@ -92,10 +114,7 @@ class PipelineVideoAnalyser:
         save_frame: Callable[[str, bytes], Awaitable[str]],
         on_progress: Callable[[float], Awaitable[None]],
     ) -> tuple[list[DetectedLoad], list[TimelineEvent], float]:
-        from ivaas_pipeline.analyse import analyse_video
-
         loop = asyncio.get_running_loop()
-        detector, layers, reader = await asyncio.to_thread(self._load)
 
         def save_sync(name: str, image) -> str:
             ok, jpeg = cv2.imencode(".jpg", image, [cv2.IMWRITE_JPEG_QUALITY, 85])
@@ -105,15 +124,23 @@ class PipelineVideoAnalyser:
         def progress_sync(p: float) -> None:
             asyncio.run_coroutine_threadsafe(on_progress(p), loop)
 
-        result = await asyncio.to_thread(
-            analyse_video,
-            local_path,
-            detector=detector,
-            layers=layers,
-            plate_reader=reader,
-            save_frame=save_sync,
-            progress=progress_sync,
-        )
+        if job.product is not None:
+            result = await asyncio.to_thread(
+                self._analyse_units, job, local_path, save_sync, progress_sync
+            )
+        else:
+            from ivaas_pipeline.analyse import analyse_video
+
+            detector, layers, reader = await asyncio.to_thread(self._load)
+            result = await asyncio.to_thread(
+                analyse_video,
+                local_path,
+                detector=detector,
+                layers=layers,
+                plate_reader=reader,
+                save_frame=save_sync,
+                progress=progress_sync,
+            )
         loads = [
             DetectedLoad(ld.start_s, ld.end_s, ld.stacks, ld.crates, ld.low_confidence, ld.plate)
             for ld in result.loads

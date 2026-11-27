@@ -37,6 +37,7 @@ class AnalysisJobRow(Base):
     loads: Mapped[list] = mapped_column(JSONB, default=list)
     timeline: Mapped[list] = mapped_column(JSONB, default=list)
     summary: Mapped[str | None] = mapped_column(Text)
+    options: Mapped[dict | None] = mapped_column(JSONB)
     # touched on every save, including each progress tick: the worker's heartbeat
     updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
@@ -59,6 +60,7 @@ def _to_domain(r: AnalysisJobRow) -> AnalysisJob:
         timeline=[TimelineEvent(**e) for e in r.timeline],
         summary=r.summary,
         tenant_id=r.tenant_id,
+        options=r.options or {},
     )
     return job
 
@@ -80,6 +82,7 @@ def _values(j: AnalysisJob) -> dict:
         "loads": [asdict(ld) for ld in j.loads],
         "timeline": [asdict(e) for e in j.timeline],
         "summary": j.summary,
+        "options": j.options or None,
         "updated_at": datetime.now(UTC),
     }
 

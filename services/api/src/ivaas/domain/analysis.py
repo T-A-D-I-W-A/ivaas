@@ -54,6 +54,23 @@ class AnalysisJob:
     summary: str | None = None  # written by the assistant once analysis is done
     #: whose video this is; the worker runs the job inside this tenant
     tenant_id: UUID | None = None
+    #: what was asked of the analysis beyond the default crate count (ADR 0002):
+    #: {"product": {name, unit_singular, unit_plural, counter}, "detector": ..., "flow": ...}.
+    #: Empty for a crate job, which reads exactly as it always has.
+    options: dict = field(default_factory=dict)
+
+    @property
+    def product(self) -> dict | None:
+        """The product this job counts, or None for crates (the default)."""
+        return self.options.get("product")
+
+    @property
+    def unit_singular(self) -> str:
+        return (self.product or {}).get("unit_singular", "crate")
+
+    @property
+    def unit_plural(self) -> str:
+        return (self.product or {}).get("unit_plural", "crates")
 
     @property
     def total_crates(self) -> int:
